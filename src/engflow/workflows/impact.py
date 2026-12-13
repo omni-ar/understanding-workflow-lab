@@ -71,6 +71,14 @@ def where_used(op: Operation, start: str) -> WhereUsed:
     return WhereUsed(tuple(found.values()), restricted, truncated=more)
 
 
+def get_where_used(ctx: Context, revision_id: str) -> WhereUsed:
+    """Every visible assembly that contains this exact revision, at any depth."""
+    with operation(
+        ctx, "bom.where_used", "part_revision", revision_id, write=False, audit_success=False
+    ) as op:
+        return where_used(op, op.revision(revision_id).id)
+
+
 def _documents(op: Operation, revision_ids: list[str]) -> tuple[list[AffectedDocument], bool]:
     links: dict[str, list[str]] = {}
     docs: dict[str, repo.DocumentRevision] = {}

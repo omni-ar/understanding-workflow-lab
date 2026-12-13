@@ -8,6 +8,7 @@ from engflow.errors import (
     BomCycleError,
     BomReferenceError,
     DecisionConflictError,
+    DuplicateRequestError,
     IdempotencyConflictError,
     InvalidInputError,
     InvalidTransitionError,
@@ -141,6 +142,31 @@ def test_create_change_is_idempotent_and_validates_the_replaced_revision(as_user
     with pytest.raises(InvalidInputError, match="released revision of NI-1000 is NI-1000-B"):
         wrong = [Replacement("NI-1000-A", "NI-1000-C")]
         changes.create_change(mira, "PRJ-ATLAS", "Wrong base", wrong, "chg-key-0002")
+
+
+def test_a_revision_can_be_proposed_by_only_one_open_change(as_user: As) -> None:
+    """Review finding 3: two live changes for the same new revision invite conflicting
+    approvals, so the second is refused whatever its key or title."""
+    mira, lena, theo = as_user("usr-mira"), as_user("usr-lena"), as_user("usr-theo")
+    items = [Replacement("NI-1300-A", "NI-1300-B")]
+    first = changes.create_change(mira, "PRJ-ATLAS", "Battery", items, "chg-key-0001")
+    with pytest.raises(DuplicateRequestError, match=first.id):
+        changes.create_change(lena, "PRJ-ATLAS", "Battery again", items, "chg-key-0002")
+    # Once the first is closed by a rejection, the revision may be proposed again.
+    structure.transition_revision(mira, "NI-1300-B", "in_review", expected_version=1)
+    changes.submit_change(mira, first.id, expected_version=1)
+    changes.decide_change(theo, first.id, "rejected", "no", expected_version=2)
+    assert changes.create_change(lena, "PRJ-ATLAS", "Retry", items, "chg-key-0002").id != first.id
+
+
+def test_a_draft_is_not_offered_to_a_requester_who_left_the_project(as_user: As) -> None:
+    """Review finding 5."""
+    mira, theo = as_user("usr-mira"), as_user("usr-theo")
+    items = [Replacement("NI-1300-A", "NI-1300-B")]
+    change = changes.create_change(mira, "PRJ-ATLAS", "Battery", items, "chg-key-0001")
+    assert changes.get_change_status(theo, change.id).next_actors == ("usr-mira",)
+    theo.conn.execute("DELETE FROM project_memberships WHERE user_id = 'usr-mira'")
+    assert changes.get_change_status(theo, change.id).next_actors == ()
 
 
 def test_submitting_unreviewed_work_is_refused(as_user: As) -> None:

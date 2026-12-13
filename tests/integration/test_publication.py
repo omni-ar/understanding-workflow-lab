@@ -142,6 +142,30 @@ def test_self_approval_is_refused_even_with_every_role(as_user: As) -> None:
         publication.publish(lena, pub.id)
 
 
+def test_next_actors_name_who_may_act_and_exclude_the_requester(as_user: As) -> None:
+    lena, theo = as_user("usr-lena"), as_user("usr-theo")
+    draft = publication.draft_publication(lena, "CR-1001", KEY)
+    assert draft.next_actors == ("usr-lena",)
+    pub = publication.submit_publication(lena, draft.id)
+    assert pub.next_actors == ("usr-ines", "usr-theo")  # Lena is an approver, but asked
+    theo.conn.execute("UPDATE users SET active = 0 WHERE id = 'usr-ines'")
+    assert publication.get_publication(theo, pub.id).next_actors == ("usr-theo",)
+    pub = publication.decide_publication(
+        theo, pub.id, "approved", "ok", reviewed_hash=pub.plan_hash
+    )
+    assert pub.next_actors == ("usr-lena", "usr-paz")
+    # Ines is still deactivated, so is not offered as a change approver either.
+    assert changes.get_change_status(theo, "CR-1003").next_actors == ("usr-lena", "usr-theo")
+
+
+def test_a_draft_publication_is_not_offered_to_a_former_member(as_user: As) -> None:
+    """Review finding 5."""
+    draft = publication.draft_publication(as_user("usr-mira"), "CR-1001", KEY)
+    theo = as_user("usr-theo")
+    theo.conn.execute("DELETE FROM project_memberships WHERE user_id = 'usr-mira'")
+    assert publication.get_publication(theo, draft.id).next_actors == ()
+
+
 def test_only_the_requester_submits(as_user: As) -> None:
     """Otherwise an approver could push through a colleague's unfinished draft."""
     draft = publication.draft_publication(as_user("usr-mira"), "CR-1001", KEY)

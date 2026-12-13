@@ -212,6 +212,15 @@ def open_changes_touching(
     return [(row[0], row[1]) for row in rows]
 
 
+def open_change_proposing(conn: sqlite3.Connection, revision_id: str) -> str | None:
+    row = conn.execute(
+        "SELECT c.id FROM change_items AS i JOIN change_requests AS c ON c.id = i.change_id "
+        "WHERE i.to_revision_id = ? AND c.status IN ('draft', 'submitted', 'approved')",
+        (revision_id,),
+    ).fetchone()
+    return row[0] if row else None
+
+
 def publication(conn: sqlite3.Connection, publication_id: str) -> Publication | None:
     row = conn.execute(
         "SELECT id, project_id, change_id, document_revision_id, status, version, plan_json, "

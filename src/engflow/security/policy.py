@@ -45,6 +45,18 @@ def can_read(conn: sqlite3.Connection, user_id: str, project_id: str) -> bool:
     return READ in capabilities(conn, user_id, project_id)
 
 
+def holders(conn: sqlite3.Connection, capability: str, project_id: str) -> tuple[str, ...]:
+    """Active users who hold a capability in a project, for telling people who acts next."""
+    rows = conn.execute(
+        "SELECT m.user_id, m.role FROM project_memberships AS m "
+        "JOIN users AS u ON u.id = m.user_id WHERE u.active = 1 AND m.project_id = ?",
+        (project_id,),
+    )
+    return tuple(
+        sorted({row["user_id"] for row in rows if capability in CAPABILITIES[row["role"]]})
+    )
+
+
 def require(
     conn: sqlite3.Connection,
     user_id: str,

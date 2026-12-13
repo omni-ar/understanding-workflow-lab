@@ -11,6 +11,7 @@ from engflow.domain.plans import canonical_json, sha256_text
 from engflow.errors import (
     AccessDeniedError,
     DecisionConflictError,
+    DuplicateRequestError,
     InvalidInputError,
     NotReadyError,
     SelfApprovalError,
@@ -23,6 +24,20 @@ from engflow.workflows.operation import Operation, operation
 
 MAX_ITEMS = 50
 DECISIONS = ("approved", "rejected")
+_NEXT_STEP = {
+    "draft": "the requester submits it once every new revision is in_review",
+    "submitted": "an approver other than the requester decides",
+    "approved": "an engineer applies it, which releases the new revisions",
+    "rejected": "none; prepare a new change after addressing the reason",
+    "applied": "none",
+}
+
+
+@dataclass(frozen=True)
+class ChangeStatus:
+    change: repo.Change
+    next_step: str
+    next_actors: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -93,6 +108,11 @@ def create_change(
                 raise InvalidInputError(f"the released revision of {new.part_id} is {current}")
             if new.lifecycle_state not in ("in_work", "in_review"):
                 raise InvalidInputError(f"{new.id} is {new.lifecycle_state}")
+            # Two open changes for one revision could be approved with different content in
+            # mind. Same project as the change, so naming the other change discloses nothing.
+            other = repo.open_change_proposing(op.conn, new.id)
+            if other:
+                raise DuplicateRequestError(f"{other} already proposes {new.id}")
             rows[new.part_id] = (current, new.id)
 
         change_id = new_id("CR")
@@ -112,6 +132,26 @@ def create_change(
 def get_change(ctx: Context, change_id: str) -> repo.Change:
     with operation(ctx, "change.read", "change", change_id, write=False, audit_success=False) as op:
         return op.change(change_id)
+
+
+def get_change_status(ctx: Context, change_id: str) -> ChangeStatus:
+    """The change plus what happens next and who may do it."""
+    with operation(ctx, "change.read", "change", change_id, write=False, audit_success=False) as op:
+        change = op.change(change_id)
+        actors: tuple[str, ...] = ()
+        if change.status == "draft":
+            actors = tuple(
+                u
+                for u in op.next_actors(policy.PREPARE_CHANGE, change.project_id)
+                if u == change.requested_by
+            )
+        elif change.status == "submitted":
+            actors = op.next_actors(
+                policy.DECIDE_CHANGE, change.project_id, excluding=change.requested_by
+            )
+        elif change.status == "approved":
+            actors = op.next_actors(policy.APPLY_CHANGE, change.project_id)
+        return ChangeStatus(change, _NEXT_STEP[change.status], actors)
 
 
 def submit_change(ctx: Context, change_id: str, *, expected_version: int) -> repo.Change:

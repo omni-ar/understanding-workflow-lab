@@ -44,6 +44,13 @@ class Operation:
     def can_read(self, project_id: str) -> bool:
         return policy.can_read(self.conn, self.user_id, project_id)
 
+    def next_actors(
+        self, capability: str, project_id: str, *, excluding: str | None = None
+    ) -> tuple[str, ...]:
+        return tuple(
+            user for user in policy.holders(self.conn, capability, project_id) if user != excluding
+        )
+
     # Loaders return a record only after checking the actor against that record's project.
 
     def revision(self, revision_id: str, capability: str = policy.READ) -> repo.PartRevision:

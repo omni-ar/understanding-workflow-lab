@@ -58,6 +58,7 @@ class PublicationView:
     decision: repo.Decision | None
     failure_reason: str | None
     next_step: str
+    next_actors: tuple[str, ...]
     replayed: bool
 
 
@@ -113,7 +114,11 @@ def _build_plan(
         children = []
         for child, quantity in repo.children(op.conn, rev.id):
             if child.lifecycle_state != "released" and child.id not in introduced:
-                failures.append(f"{rev.id} uses a child that is {child.lifecycle_state}")
+                failures.append(
+                    f"{rev.id} uses a child that is {child.lifecycle_state}"
+                    if op.can_read(child.project_id)
+                    else f"{rev.id} uses a component outside your access"
+                )
             children.append(
                 PlannedChild(
                     child.id, child.project_id, child.lifecycle_state, child.version, quantity
@@ -191,6 +196,17 @@ def _mark_stale(ctx: Context, publication_id: str) -> None:
             )
 
 
+def _next_actors(op: Operation, publication: repo.Publication) -> tuple[str, ...]:
+    project, requester = publication.project_id, publication.requested_by
+    if publication.status == "draft":
+        return tuple(u for u in op.next_actors(policy.DRAFT_PUBLICATION, project) if u == requester)
+    if publication.status == "submitted":
+        return op.next_actors(policy.DECIDE_PUBLICATION, project, excluding=requester)
+    if publication.status == "approved":
+        return op.next_actors(policy.EXECUTE_PUBLICATION, project)
+    return ()
+
+
 def _view(
     op: Operation, publication: repo.Publication, *, replayed: bool = False
 ) -> PublicationView:
@@ -215,6 +231,7 @@ def _view(
         repo.publication_decision(op.conn, publication.id),
         publication.failure_reason,
         _NEXT_STEP[publication.status],
+        _next_actors(op, publication),
         replayed,
     )
 

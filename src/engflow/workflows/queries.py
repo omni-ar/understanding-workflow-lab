@@ -14,6 +14,7 @@ from engflow.store import repo
 from engflow.workflows.operation import Operation, operation
 
 MAX_CANDIDATES = 20
+MAX_SEARCH_RESULTS = 20
 MAX_AUDIT_ROWS = 200
 
 
@@ -47,6 +48,37 @@ class DocumentView:
     content_sha256: str
     content_trust: str
     content: str
+
+
+@dataclass(frozen=True)
+class PartMatch:
+    id: str
+    name: str
+    kind: str
+    project_id: str
+    released_revision_id: str | None
+
+
+@dataclass(frozen=True)
+class SearchResult:
+    query: str
+    matches: tuple[PartMatch, ...]
+    truncated: bool
+
+
+@dataclass(frozen=True)
+class RevisionView:
+    revision: repo.PartRevision
+    all_revisions: tuple[RevisionRef, ...]
+    document_revision_ids: tuple[str, ...]
+    restricted_results_omitted: bool
+
+
+@dataclass(frozen=True)
+class RelatedDocuments:
+    part_revision_id: str
+    documents: tuple[DocumentView, ...]
+    restricted_results_omitted: bool
 
 
 @dataclass(frozen=True)
@@ -89,6 +121,70 @@ def get_part(ctx: Context, reference: str) -> PartView:
         return PartView(found, tuple(repo.revisions_of(op.conn, found.id)))
 
 
+def search_parts(ctx: Context, text: str, limit: int = MAX_SEARCH_RESULTS) -> SearchResult:
+    """List visible parts whose id equals, or whose name contains, the text.
+
+    Unlike resolve_part this never asks for clarification: listing candidates is its purpose.
+    """
+    with operation(ctx, "part.search", "part", None, write=False, audit_success=False) as op:
+        text = validation.text(text, "search text")
+        limit = max(1, min(limit, MAX_SEARCH_RESULTS))
+        visible = [p for p in repo.parts_matching(op.conn, text) if op.can_read(p.project_id)]
+        matches = []
+        for part in visible[:limit]:
+            released = [
+                r.id for r in repo.revisions_of(op.conn, part.id) if r.lifecycle_state == "released"
+            ]
+            matches.append(
+                PartMatch(
+                    part.id,
+                    part.name,
+                    part.kind,
+                    part.project_id,
+                    released[0] if released else None,
+                )
+            )
+        return SearchResult(text, tuple(matches), truncated=len(visible) > limit)
+
+
+def _visible_documents(op: Operation, revision_id: str) -> tuple[list[repo.DocumentRevision], bool]:
+    linked = repo.documents_for_part_revision(op.conn, revision_id)
+    visible = [doc for doc in linked if op.can_read(doc.project_id)]
+    return visible, len(visible) < len(linked)
+
+
+def get_revision(ctx: Context, revision_id: str) -> RevisionView:
+    with operation(
+        ctx, "revision.read", "part_revision", revision_id, write=False, audit_success=False
+    ) as op:
+        revision = op.revision(revision_id)
+        documents, hidden = _visible_documents(op, revision.id)
+        return RevisionView(
+            revision,
+            tuple(ref(r) for r in repo.revisions_of(op.conn, revision.part_id)),
+            tuple(doc.id for doc in documents),
+            hidden,
+        )
+
+
+def _document_view(doc: repo.DocumentRevision) -> DocumentView:
+    return DocumentView(
+        doc.id, doc.title, doc.status, doc.version, doc.content_sha256, "untrusted_data", doc.body
+    )
+
+
+def get_related_documents(ctx: Context, revision_id: str) -> RelatedDocuments:
+    """Documents linked to one part revision, with their text labelled as data."""
+    with operation(
+        ctx, "document.list", "part_revision", revision_id, write=False, audit_success=False
+    ) as op:
+        revision = op.revision(revision_id)
+        documents, hidden = _visible_documents(op, revision.id)
+        return RelatedDocuments(
+            revision.id, tuple(_document_view(doc) for doc in documents), hidden
+        )
+
+
 def get_bom(ctx: Context, revision_id: str) -> BomView:
     with operation(
         ctx, "bom.read", "part_revision", revision_id, write=False, audit_success=False
@@ -113,16 +209,7 @@ def get_document(ctx: Context, document_revision_id: str) -> DocumentView:
         write=False,
         audit_success=False,
     ) as op:
-        doc = op.document_revision(document_revision_id)
-        return DocumentView(
-            doc.id,
-            doc.title,
-            doc.status,
-            doc.version,
-            doc.content_sha256,
-            "untrusted_data",
-            doc.body,
-        )
+        return _document_view(op.document_revision(document_revision_id))
 
 
 def list_audit(ctx: Context, project_id: str, limit: int = 50) -> tuple[AuditView, ...]:

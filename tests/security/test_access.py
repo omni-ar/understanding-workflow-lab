@@ -8,7 +8,7 @@ import pytest
 
 from conftest import As
 from engflow.context import Actor, Context
-from engflow.errors import AccessDeniedError, AuthenticationError, NotFoundError
+from engflow.errors import AccessDeniedError, AuthenticationError, NotFoundError, NotReadyError
 from engflow.security import identity
 from engflow.workflows import changes, impact, membership, publication, queries, structure
 from engflow.workflows.changes import Replacement
@@ -23,6 +23,10 @@ READS: dict[str, Call] = {
     "document": lambda c: queries.get_document(c, "DOC-100-2"),
     "impact": lambda c: impact.analyze_impact(c, "NI-1100", "A", "B"),
     "change": lambda c: changes.get_change(c, "CR-1001"),
+    "change status": lambda c: changes.get_change_status(c, "CR-1001"),
+    "revision": lambda c: queries.get_revision(c, "NI-1100-B"),
+    "related documents": lambda c: queries.get_related_documents(c, "NI-1100-B"),
+    "where used": lambda c: impact.get_where_used(c, "NI-1100-A"),
 }
 WRITES: dict[str, tuple[set[str], Call]] = {
     "add bom edge": (
@@ -108,7 +112,42 @@ def test_hidden_and_missing_look_the_same_but_are_audited_differently(as_user: A
 def test_search_does_not_reveal_hidden_parts(as_user: As) -> None:
     with pytest.raises(NotFoundError):
         queries.get_part(as_user("usr-mira"), "Cryo")
+    assert queries.search_parts(as_user("usr-mira"), "Cryo").matches == ()
+    assert [m.id for m in queries.search_parts(as_user("usr-kai"), "Cryo").matches] == [
+        "NI-5000",
+        "NI-5001",
+    ]
     assert queries.get_part(as_user("usr-kai"), "Boreal Cryo Probe").part.id == "NI-5000"
+
+
+def test_documents_from_another_project_are_omitted_and_flagged(as_user: As) -> None:
+    """The Boreal handling note is linked to the Atlas regulator that Boreal uses."""
+    sam = as_user("usr-sam")
+    sam.conn.execute("INSERT INTO document_part_links VALUES ('DOC-500-1', 'NI-2202-A')")
+    both = queries.get_related_documents(sam, "NI-2202-A")
+    assert [d.document_revision_id for d in both.documents] == ["DOC-500-1"]
+    assert not both.restricted_results_omitted
+    mira = queries.get_related_documents(as_user("usr-mira"), "NI-2202-A")
+    assert mira.documents == ()
+    assert mira.restricted_results_omitted
+    assert queries.get_revision(as_user("usr-mira"), "NI-2202-A").document_revision_ids == ()
+
+
+def test_readiness_errors_do_not_describe_hidden_components(as_user: As) -> None:
+    """Review finding 1: a refusal must not reveal the state of a record the actor cannot see."""
+    conn = as_user("usr-sam").conn
+    conn.execute("UPDATE part_revisions SET lifecycle_state = 'in_work' WHERE id = 'NI-1100-B'")
+    conn.execute("INSERT INTO bom_edges VALUES ('NI-1100-B', 'NI-5001-B', 1)")
+    conn.execute("UPDATE part_revisions SET lifecycle_state = 'in_review' WHERE id = 'NI-1100-B'")
+    with pytest.raises(NotReadyError) as caught:
+        publication.draft_publication(as_user("usr-mira"), "CR-1001", KEY)
+    assert caught.value.failures == ("NI-1100-B uses a component outside your access",)
+    conn.execute(
+        "INSERT INTO project_memberships VALUES ('usr-sam','PRJ-ATLAS','engineer',NULL,'now')"
+    )
+    with pytest.raises(NotReadyError) as visible:  # someone who can see it is told why
+        publication.draft_publication(as_user("usr-sam"), "CR-1001", KEY)
+    assert visible.value.failures == ("NI-1100-B uses a child that is in_review",)
 
 
 def test_cross_project_child_cannot_be_probed_through_an_edit(as_user: As) -> None:
