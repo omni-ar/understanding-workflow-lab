@@ -17,7 +17,10 @@ Milestone 1 unless marked otherwise. Each line is checked by the named test file
 | R11 | survive competing writers and a killed process without partial results | `test_reliability.py` |
 | R12 | record successes, refusals and failures without document text or reasons | `test_access.py` |
 | R13 | treat document text as data | `test_untrusted_content.py` |
-| R14 | (M2) expose narrow typed tools over stdio MCP with the same checks | not built |
+| R14 | expose narrow typed tools over stdio MCP with the same checks | `mcp/test_protocol.py` |
+| R14a | take MCP identity from the server process, and refuse undeclared tool arguments | `mcp/test_protocol.py` |
+| R14b | offer no MCP tool that submits, decides, applies, publishes or grants roles | `mcp/test_protocol.py` |
+| R14c | return every MCP refusal in one structured shape with a category | `mcp/test_protocol.py` |
 | R15 | (M3) run one bounded agent with step, time and cost limits | not built |
 | R16 | (M3-M4) grade final database state across three comparison arms | not built |
 

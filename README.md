@@ -16,11 +16,13 @@ affiliated with, or based on the internals of, any company's system.
 | Part | State |
 |---|---|
 | Deterministic engine, CLI and tests (milestone 1) | Working |
-| MCP server, agent, HTTP API | Not started |
+| Stdio MCP server with 10 typed tools (milestone 2) | Working, tested through a real client |
+| Agent (Strands), HTTP API | Not started |
 | Comparison of guarded and unguarded agents | Designed, nothing measured |
 | Cloud services | Not used |
 
-**There is no language model in the current version.** Commands take structured input.
+**There is no language model in the current version.** Commands and the MCP demo client are
+fixed programs that send structured input.
 
 ## Try it
 
@@ -38,6 +40,9 @@ twice (no approval, then self-approval), gets approval from a second person, pub
 retries safely and prints the audit trail. It exits with an error if any step behaves
 differently from what is expected.
 
+`engflow mcp demo` does the same through the MCP protocol: two users, two server processes, and
+a printout of the JSON-RPC messages.
+
 To run commands yourself, see [docs/REPRODUCING.md](docs/REPRODUCING.md).
 
 ## What it enforces
@@ -48,6 +53,8 @@ To run commands yourself, see [docs/REPRODUCING.md](docs/REPRODUCING.md).
   changes, the approval no longer works.
 - Publishing happens once. A retry returns the existing result.
 - Publishing a document never releases a part.
+- Over MCP, a client can read and prepare drafts only. Identity comes from the server process,
+  never from tool arguments.
 
 How it works is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). What it does not protect
 against is in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).

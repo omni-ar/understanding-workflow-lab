@@ -1,7 +1,7 @@
 # Threat model
 
-Scope: the local deterministic engine from milestone 1. It must be revisited when an MCP server
-or a model is added.
+Scope: the local engine (milestone 1) and its stdio MCP server (milestone 2). It must be
+revisited when a model is connected in milestone 3.
 
 ## Trust boundaries
 
@@ -11,6 +11,8 @@ or a model is added.
 | Document text | Untrusted data. Returned with `content_trust: untrusted_data`, never interpreted. |
 | `--as NAME` | Not an identity. It selects a saved token, and the token determines the user. |
 | Session token | Proof of identity for up to 8 hours, re-checked in every operation. |
+| MCP tool arguments | Untrusted. Schema-validated by the SDK; undeclared names refused. |
+| MCP launcher | Trusted. It chooses which user's token a server process receives. |
 | The database file and the operating system account | **Trusted.** |
 
 ## Threats and defences
@@ -25,6 +27,10 @@ or a model is added.
 | Duplicate or competing writes | Write lock, unique constraints, idempotency keys | `integration/test_reliability.py` |
 | Instructions hidden in a document | Text has no path to roles, decisions or publishing | `security/test_untrusted_content.py` |
 | Very large or cyclic structures | Depth and count limits; cycle check before each edge | `integration/test_impact.py`, `integration/test_changes.py` |
+| A model choosing who it acts as | No identity arguments; undeclared arguments refused; one process per user | `mcp/test_protocol.py` |
+| A model approving or publishing | Those operations are not tools | `mcp/test_protocol.py` |
+| Leaking tokens or internals over MCP | Token only in the launch environment; generic errors; argument values not logged | `mcp/test_protocol.py` |
+| Oversized tool results | Lists capped at 100, text at 4000 characters, with flags | `mcp/test_protocol.py` |
 
 ## Not protected
 
@@ -37,5 +43,17 @@ or a model is added.
 - **An approver who contributed to the work.** Only the *requester* is barred from deciding. An
   engineer who is also an approver could edit a revision and approve a colleague's change to it.
 - **Approvals after a role is removed.** A decision made while authorized remains valid.
+- **The token in the server's environment.** On Windows, other processes running as the same
+  user can read it. The server removes it from its own environment after startup, but the
+  operating system account is trusted.
+- **Draft spam.** A model can call the preparation tools repeatedly with new titles or attempt
+  numbers. The one-live-publication index limits duplicates, but not drafts in general.
+- **That a publication exists.** A publication belongs to one project. A member of that project
+  who cannot see a component listed in its plan is refused its content (`denied`), and may see
+  its id in a duplicate-request message, but is not told what the hidden component is. An
+  external review flagged this as disclosure. It is kept deliberately, for the same reason
+  impact reports say when something was omitted.
+- **Who holds which role.** `next_actors` tells members of a project who may approve or publish.
+  This is deliberate: an agent cannot say who acts next without it.
 - **Model behaviour.** No model is connected. The injection tests show that document text cannot
   reach authority. They do not show how a model would react to it.

@@ -44,7 +44,29 @@ engflow audit --project PRJ-ATLAS --as usr-theo
 that engflow did not create. Set `ENGFLOW_HOME` to use a folder other than `var`.
 
 Exit codes: 0 success, 1 local setup problem, 2 bad arguments, 3 not authenticated or not
-allowed, 4 refused by a rule.
+allowed, 4 refused by a rule (for `engflow mcp call`: the tool returned an error).
+
+## Use the MCP server
+
+The server is started for you by a client: one process per user, with that user's saved
+session. First log in as above, then:
+
+```powershell
+engflow mcp tools --as usr-mira                       # what the server offers
+engflow mcp call search_parts query=controller --as usr-mira
+engflow mcp call analyze_change_impact part=NI-1100 from_revision=A to_revision=B --as usr-mira --trace
+engflow mcp call get_related_documents revision_id=NI-1200-B --as usr-mira
+engflow mcp call prepare_publication change_id=CR-1001 --as usr-mira
+engflow mcp call get_bom revision_id=NI-1100-B user_id=usr-theo --as usr-mira   # refused
+engflow mcp demo                                      # scripted two-user session
+```
+
+`--trace` prints every JSON-RPC message that crossed stdin/stdout. Arguments are `NAME=VALUE`,
+and a value is read as JSON when it parses (`attempt=2`, `x=null`). For list arguments, put the
+whole object in a file and pass `--json-file args.json`. The server's log, with one line per
+call and no argument values, is in `var\logs\mcp-server.log`.
+
+Every MCP command is a fixed client program. No language model is involved yet.
 
 ## Demo users
 
@@ -63,8 +85,10 @@ The fixture's `cases` section lists the records prepared for each fault case.
 
 ## Updating dependencies
 
-Edit `requirements/dev.in`, then:
+Runtime adapter dependencies (currently only `mcp`) are in `requirements/runtime.in`;
+development tools are in `requirements/dev.in`, which includes it. After editing either:
 
 ```powershell
+python -m piptools compile --generate-hashes --allow-unsafe --strip-extras --output-file requirements\runtime.txt requirements\runtime.in
 python -m piptools compile --generate-hashes --allow-unsafe --strip-extras --output-file requirements\dev.txt requirements\dev.in
 ```

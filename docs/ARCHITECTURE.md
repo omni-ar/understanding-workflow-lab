@@ -75,3 +75,54 @@ The artifact is stored in the database, so the artifact, status and audit event 
 transaction. If the process dies, all three exist or none do. This is at-least-once calling with
 an idempotent effect. It is not exactly-once delivery: writing to an external system would need
 an outbox or a similar mechanism, which does not exist here.
+
+## MCP adapter (milestone 2)
+
+```
+ trusted launcher process                        server process, one per user
+ (engflow CLI today, the agent host in M3)       python -m engflow.tools.server
+ ----------------------------------------        -------------------------------------------
+ reads var/sessions/<user>.token
+ starts the server with the token  --- env --->  pops ENGFLOW_SESSION_TOKEN, authenticates once,
+                                                 keeps only the Actor (user id + session id)
+ MCP Client  <==== JSON-RPC on stdin/stdout ===> MCPServer
+                                                   -> RejectUnknownArguments middleware
+                                                   -> SDK validates arguments against the schema
+                                                   -> tool wrapper: new connection, Context
+                                                   -> workflows (operation(): session re-check,
+                                                      per-record authorization, audit)
+```
+
+**The process is the identity boundary.** A server process acts for exactly one user, fixed at
+startup. No tool has a user, role, project or token parameter, and undeclared arguments are
+refused, so nothing a model writes can change who is acting. Two users means two processes.
+
+**The protocol carries no session.** The SDK speaks protocol version 2026-07-28, where the
+client starts with `server/discover` and every request carries its own `_meta`. Over stdio that
+is fine, because the pipe belongs to one process. A hosted HTTP server would have to
+authenticate every request instead.
+
+**What the tools are.** Eight read tools and two preparation tools, defined in
+`tools/server.py`. Inputs are typed with patterns and length limits, outputs are pydantic models
+with bounded lists and text, and each result carries a `correlation_id` that matches the audit
+trail. Submitting, deciding, applying, publishing and granting roles are not tools. They exist
+only on the CLI, which a person runs with their own session.
+
+**One error shape.** Every refusal comes back as `is_error: true` with
+`{"error": {category, code, message, retryable, candidates, failures, correlation_id}}`. The
+category tells a client whether to ask the user (`ambiguous`), give up (`denied`, `not_found`),
+or explain a blocker (`not_ready`, `stale`, `conflict`). Unexpected exceptions return only a
+correlation id. The detail goes to the server log on stderr and to the audit trail.
+
+**Idempotency without trusting the model.** The preparation tools derive their idempotency key
+from the tool name and arguments. A model that repeats a call gets the same draft back. To
+draft again after a rejection it must say so explicitly, with `attempt=2`.
+
+**Why a connection per call.** The SDK runs synchronous tools in worker threads, and a SQLite
+connection must not be shared across threads.
+
+**How this would change when hosted.** Stdio only works on one machine. A shared deployment would
+use Streamable HTTP, an OAuth access token on every request, and a server that checks the token
+and maps it to a user before any tool runs. The `token_verifier` parameter of `MCPServer` is the
+hook for that. The rule stays the same: identity comes from the transport, not from arguments.
+This has not been built or tested here.

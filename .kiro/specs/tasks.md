@@ -28,13 +28,31 @@ Evidence: `.\scripts\check.ps1`
 - [ ] Answer the three questions at the end of `understanding.md` without looking
 - [ ] Exercise: let a requester withdraw a draft or submitted publication
 
-## M2: MCP and replay (target 14-16 December)
+## M2: MCP server (target 14-16 December) - done 14 December 2026
 
-- [ ] Read the current MCP Python SDK documentation; pin the version
-- [ ] Stdio server with the read tools listed in `design.md`
-- [ ] Preparing tools, and a decision on who supplies idempotency keys
-- [ ] Tests through a real client process: results, isolation, no identity parameters
-- [ ] Deterministic intent parser or replay, labelled as not being inference
+- [x] Read the current MCP Python SDK; pinned `mcp==2.3.0` with hashes (`requirements/runtime.*`)
+- [x] Stdio server: 8 read tools, `prepare_change_request`, `prepare_publication`
+- [x] Identity from the launcher; undeclared arguments refused; structured error categories
+- [x] Workflow additions: part search, revision view, related documents, where-used,
+      change status, and who acts next
+- [x] Tests through a real client process: discovery, results, each error category, malformed
+      calls, two users at once, tokens, startup failure, logout, internal failure
+- [x] `engflow mcp tools | call --trace | demo`
+- [ ] Deterministic intent parser or replay: moved to M3, where the agent needs it
+- [x] One read-only Codex review of the MCP boundary (14 December). Five findings: four
+      reproduced by failing tests and fixed; one (a publication's existence being visible to
+      members of its own project) kept by design and recorded in `docs/THREAT_MODEL.md`
+
+Evidence: `.\scripts\check.ps1` (now also runs `engflow mcp demo`).
+
+| Gate | State | Note |
+|---|---|---|
+| G4 interfaces | passed for CLI and MCP | HTTP API not built |
+
+## Before M3: learning
+
+- [ ] Exercise: add a `get_document` MCP tool, with its negative tests (see `understanding.md`)
+- [ ] Answer the three MCP questions in `understanding.md`
 
 ## Conference: 17-19 December, nothing scheduled
 
