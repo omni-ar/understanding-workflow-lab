@@ -7,7 +7,8 @@ try {
         @('ruff', 'check', '.'),
         @('mypy'),
         @('pytest', '-q'),
-        @('engflow', 'demo')
+        @('engflow', 'demo'),
+        @('engflow', 'mcp', 'demo')
     )
     foreach ($step in $steps) {
         Write-Host "`n== $($step -join ' ')" -ForegroundColor Cyan

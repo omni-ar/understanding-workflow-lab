@@ -171,6 +171,13 @@ def _parser() -> argparse.ArgumentParser:
 
     top.add_parser("demo", help="run the scripted end-to-end demonstration")
 
+    try:
+        from engflow.tools import cli_mcp
+    except ImportError:  # the MCP SDK is optional; the engine works without it
+        pass
+    else:
+        cli_mcp.add_parser(top)
+
     command(top, "logout", "end a demo session", _logout)
 
     sub = command(
@@ -332,6 +339,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             from engflow.demo import run_demo
 
             return run_demo()
+        if args.command == "mcp":
+            from engflow.tools import cli_mcp
+
+            return cli_mcp.main(args)
         if hasattr(args, "offline"):
             _emit(args.offline(args))
             return EXIT_OK
