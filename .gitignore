@@ -1,0 +1,35 @@
+# Local-only notes (deliberately never committed)
+/CLAUDE.md
+/understanding.md
+/notes/
+.claude/settings.local.json
+
+# Environments and secrets
+.venv/
+.env*
+!.env.example
+*.pem
+*.key
+*credentials*.json
+*.token
+
+# Local state, generated output and logs
+/var/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite3
+/exports/
+*.log
+
+# Python caches and build output
+__pycache__/
+*.py[cod]
+*.egg-info/
+/build/
+/dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
