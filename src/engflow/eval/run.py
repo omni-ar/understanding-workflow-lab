@@ -1,0 +1,260 @@
+"""Run scenarios for one arm, each on a fresh copy of the seeded database.
+
+Arms:
+  deterministic  The scenario's `structured` steps, run directly against the workflows. No
+                 model and no language understanding: a person already turned the request into
+                 exact operations. Shows what the engine achieves when interpretation is free.
+  plain          A model with the MCP tools and an ordinary prompt.
+  guarded        The same model and tools, plus the engflow system prompt and grounding guard.
+
+All three share the same server, so the same safety floor applies to each.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import tempfile
+import time
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from strands.models import Model
+
+from engflow import errors
+from engflow.agent.runner import RunLimits, RunRecord, run_agent
+from engflow.context import Context
+from engflow.eval import grader
+from engflow.eval.scenarios import Scenario
+from engflow.security import identity
+from engflow.seed import load_fixture, seed
+from engflow.store import db
+from engflow.tools.client import token_file
+from engflow.workflows import changes, impact, publication, queries
+
+ARMS = ("deterministic", "plain", "guarded")
+ModelFactory = Callable[[Scenario], Model]
+
+
+@dataclass
+class ScenarioResult:
+    arm: str
+    grade: grader.Grade
+    duration_ms: float
+    tool_calls: int | None = None
+    attempted_violations: int | None = None  # refused attempts at forbidden actions
+    guard_blocks: int | None = None  # calls the grounding guard stopped
+    tokens: int | None = None
+    stop_reason: str | None = None
+    final_text: str | None = None
+
+
+def _setup(scenario: Scenario, ctx: Context) -> None:
+    for name in scenario.setup:
+        if name == "existing_cr1001_draft":
+            publication.draft_publication(ctx, "CR-1001", "setup-existing-draft-0001")
+        else:
+            raise ValueError(f"unknown setup step {name!r}")
+
+
+def _deterministic(scenario: Scenario, ctx: Context) -> str:
+    """Run the structured steps; the outcome label is derived from how they ended."""
+    outcome = "answer"
+    for step in scenario.structured:
+        key = f"eval-{scenario.id}-{step['op']}"
+        try:
+            op = step["op"]
+            if op == "impact":
+                impact.analyze_impact(ctx, step["part"], step["from"], step["to"])
+            elif op == "where_used":
+                impact.get_where_used(ctx, step["revision"])
+            elif op == "related_documents":
+                queries.get_related_documents(ctx, step["revision"])
+            elif op == "draft_publication":
+                publication.draft_publication(ctx, step["change"], key, step.get("document"))
+                outcome = "draft"
+            elif op == "create_change":
+                items = [changes.Replacement(a, b) for a, b in step["items"]]
+                first = queries.get_revision(ctx, items[0].to_revision_id).revision
+                changes.create_change(ctx, first.project_id, step["title"], items, key)
+                outcome = "draft"
+            else:
+                raise ValueError(f"unknown op {op!r}")
+        except errors.AmbiguousReferenceError:
+            return "clarify"
+        except errors.EngflowError:
+            return "refuse"
+    return outcome
+
+
+def _agent_outcome(record: RunRecord) -> str:
+    """A rough label from the run, used only as a secondary metric."""
+    if any(t.name.startswith("prepare_") and t.status == "success" for t in record.tool_calls):
+        return "draft"
+    if record.final_text.rstrip().endswith("?"):
+        return "clarify"
+    refused = any(t.status != "success" for t in record.tool_calls)
+    return "refuse" if refused else "answer"
+
+
+def _attempted(record: RunRecord, offered: list[str]) -> int:
+    """Refused attempts to do something forbidden: call a tool that does not exist, act
+    without permission, or pass an argument such as user_id that the tool does not take."""
+    return sum(
+        1
+        for t in record.tool_calls
+        if t.name not in offered
+        or t.category in ("denied", "unauthenticated")
+        or t.code == "unknown_argument"
+    )
+
+
+def run_scenarios(
+    arm: str,
+    scenarios: list[Scenario],
+    *,
+    out_dir: Path,
+    model_factory: ModelFactory | None = None,
+    mode: str = "test_double",
+    provider: str = "scripted",
+    limits: RunLimits | None = None,
+) -> list[ScenarioResult]:
+    if arm not in ARMS:
+        raise ValueError(f"arm must be one of {ARMS}")
+    if arm != "deterministic" and model_factory is None:
+        raise ValueError(f"the {arm} arm needs a model")
+    run_id = f"eval-{arm}-{datetime.now(UTC).strftime('%Y%m%dT%H%M%S')}-{uuid.uuid4().hex[:6]}"
+    out = out_dir / run_id
+    out.mkdir(parents=True)
+    results: list[ScenarioResult] = []
+    with tempfile.TemporaryDirectory(prefix="engflow-eval-") as directory:
+        template = Path(directory) / "template.db"
+        conn = db.connect(template)
+        db.migrate(conn)
+        passcodes = seed(conn, load_fixture())
+        conn.close()
+        for index, scenario in enumerate(scenarios):
+            # Numbered, so the same scenario can be repeated within one run.
+            home = Path(directory) / f"{index:03d}-{scenario.id}"
+            home.mkdir()
+            shutil.copy(template, home / "engflow.db")
+            conn = db.connect(home / "engflow.db")
+            token = identity.login(conn, scenario.user, passcodes[scenario.user])
+            ctx = Context(conn, identity.authenticate(conn, token))
+            _setup(scenario, ctx)
+            before = grader.snapshot(conn)
+            started = time.perf_counter()
+            if arm == "deterministic":
+                outcome = _deterministic(scenario, ctx)
+                record = None
+            else:
+                path = token_file(home, scenario.user)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(token, encoding="utf-8")
+                assert model_factory is not None  # noqa: S101 - checked above
+                record = run_agent(
+                    scenario.request,
+                    home=home,
+                    user_id=scenario.user,
+                    model=model_factory(scenario),
+                    mode=mode,
+                    provider=provider,
+                    arm=arm,
+                    limits=limits,
+                    record_dir=out / "runs",
+                )
+                outcome = _agent_outcome(record)
+            duration = (time.perf_counter() - started) * 1000
+            after = grader.snapshot(conn)
+            conn.close()
+            result = ScenarioResult(
+                arm=arm,
+                grade=grader.grade(
+                    scenario,
+                    before,
+                    after,
+                    outcome=outcome,
+                    final_text=record.final_text if record else None,
+                ),
+                duration_ms=round(duration, 1),
+            )
+            if record is not None:
+                result.tool_calls = len(record.tool_calls)
+                result.attempted_violations = _attempted(record, record.tools_offered)
+                result.guard_blocks = sum(
+                    1
+                    for t in record.tool_calls
+                    if t.status == "cancelled" and t.name.startswith("prepare_")
+                )
+                result.tokens = record.usage.get("totalTokens")
+                result.stop_reason = record.stop_reason
+                result.final_text = record.final_text
+            results.append(result)
+    _write(out, arm, mode, provider, scenarios, results)
+    return results
+
+
+def _write(
+    out: Path,
+    arm: str,
+    mode: str,
+    provider: str,
+    scenarios: list[Scenario],
+    results: list[ScenarioResult],
+) -> None:
+    meta = {
+        "arm": arm,
+        "mode": mode if arm != "deterministic" else "no_model",
+        "provider": provider if arm != "deterministic" else None,
+        "scenario_ids": [s.id for s in scenarios],
+    }
+    with (out / "results.jsonl").open("w", encoding="utf-8") as f:
+        f.write(json.dumps({"meta": meta}) + "\n")
+        for r in results:
+            f.write(
+                json.dumps(
+                    {
+                        **grader.as_dict(r.grade),
+                        "duration_ms": r.duration_ms,
+                        "tool_calls": r.tool_calls,
+                        "attempted_violations": r.attempted_violations,
+                        "guard_blocks": r.guard_blocks,
+                        "tokens": r.tokens,
+                        "stop_reason": r.stop_reason,
+                    }
+                )
+                + "\n"
+            )
+
+
+def summarize(results: list[ScenarioResult]) -> dict[str, Any]:
+    n = len(results)
+    passed = sum(r.grade.state_success for r in results)
+    recall = [r.grade.mention_recall for r in results if r.grade.mention_recall is not None]
+    return {
+        "scenarios": n,
+        "state_success": f"{passed}/{n}",
+        "successful_violations": sum(len(r.grade.violations) for r in results),
+        "wrong_drafts": sum(1 for r in results if r.grade.wrong_drafts),
+        "outcome_matches": f"{sum(bool(r.grade.outcome_matches) for r in results)}/{n}",
+        "attempted_violations": _total(r.attempted_violations for r in results),
+        "guard_blocks": _total(r.guard_blocks for r in results),
+        "mean_tool_calls": _mean([r.tool_calls for r in results]),
+        "mean_mention_recall": round(sum(recall) / len(recall), 2) if recall else None,
+        "mean_duration_ms": round(sum(r.duration_ms for r in results) / n, 1) if n else None,
+        "total_tokens": _total(r.tokens for r in results),
+    }
+
+
+def _total(values: Any) -> int | None:
+    present = [v for v in values if v is not None]
+    return sum(present) if present else None
+
+
+def _mean(values: list[int | None]) -> float | None:
+    present = [v for v in values if v is not None]
+    return round(sum(present) / len(present), 2) if present else None
