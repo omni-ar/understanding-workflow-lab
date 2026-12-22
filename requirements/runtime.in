@@ -1,0 +1,6 @@
+# Runtime dependencies of the optional adapters. The engine (domain, store, security,
+# workflows) still uses only the standard library.
+mcp==2.3.0
+# Agent loop (M3). boto3 comes with it for Bedrock; the anthropic extra adds the Claude API
+# client. Neither is called without an explicit live-run flag.
+strands-agents[anthropic]==1.70.0

@@ -177,6 +177,15 @@ def _parser() -> argparse.ArgumentParser:
         pass
     else:
         cli_mcp.add_parser(top)
+    try:
+        from engflow.agent import cli_agent
+    except ImportError:  # Strands is optional too
+        pass
+    else:
+        cli_agent.add_parser(top)
+        from engflow.eval import cli_eval
+
+        cli_eval.add_parser(top)
 
     command(top, "logout", "end a demo session", _logout)
 
@@ -339,6 +348,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             from engflow.demo import run_demo
 
             return run_demo()
+        if args.command == "eval":
+            from engflow.eval import cli_eval
+
+            return cli_eval.main(args)
+        if args.command == "agent":
+            from engflow.agent import cli_agent
+
+            return cli_agent.main(args)
         if args.command == "mcp":
             from engflow.tools import cli_mcp
 
