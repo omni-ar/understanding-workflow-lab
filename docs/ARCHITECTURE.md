@@ -126,3 +126,47 @@ use Streamable HTTP, an OAuth access token on every request, and a server that c
 and maps it to a user before any tool runs. The `token_verifier` parameter of `MCPServer` is the
 hook for that. The rule stays the same: identity comes from the transport, not from arguments.
 This has not been built or tested here.
+
+## Agent (milestone 3)
+
+```
+ engflow agent run "..." --as usr-mira          one Python process
+ ---------------------------------------------------------------------------
+ Strands Agent
+   model         ScriptedModel (tests) | AnthropicModel | BedrockModel (live, --live only)
+   system prompt SYSTEM_PROMPT (guarded arm) or PLAIN_PROMPT (plain arm)
+   tools         MCPClient -> starts `python -m engflow.tools.server` for usr-mira
+   hooks         RunGuard (counts calls, tool budget, records results)
+                 GroundingGuard (guarded arm only)
+   limits        turns, total tokens (Strands); tool calls (RunGuard); wall clock (cancel signal)
+```
+
+**Strands, not a hand-written loop.** The SDK (`strands-agents` 1.70.0) runs the
+model-tool-model loop, converts our MCP tools into model tool specs, and supports per-call
+`limits` and a `cancel_signal`. engflow adds only what the experiment needs: two hooks, a fixed
+tool set, and a run record.
+
+**Identity is fixed before the conversation starts.** The runner launches the MCP server for one
+user. Nothing the model or the user types reaches that choice.
+`test_claiming_another_identity_in_the_request_changes_nothing` covers it.
+
+**Two arms, one safety floor.** The plain arm gets an ordinary prompt and no agent-side guards.
+The guarded arm adds the engflow prompt and the grounding guard: a draft may cite only ids
+that appeared in the request or in an earlier tool result. The server is identical for both,
+so neither arm can approve or publish. What differs is how often each *tries*, and how often it
+picks the wrong record.
+
+**The run record.** Every run writes JSON with the model ID, provider, mode (`test_double` or
+`live_inference`), hashes of the prompt and tool schemas, the limits, each tool call (status,
+error category, correlation ID matching the audit trail) and token usage. Records are written
+under `var/` and are not committed.
+
+**A scripted model is a test double, never a result.** `ScriptedModel` replays steps through the
+real loop, so the loop, client, server, engine and database are all tested. It says nothing
+about what a real model would decide.
+
+## Evaluation harness
+
+`src/engflow/eval/` runs scenarios from `data/eval/scenarios.json`. Each run of a scenario gets a
+fresh copy of the seeded database, and the result is graded by comparing database snapshots
+from before and after. See `docs/EVALUATION.md`.

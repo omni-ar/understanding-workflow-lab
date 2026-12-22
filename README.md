@@ -17,12 +17,15 @@ affiliated with, or based on the internals of, any company's system.
 |---|---|
 | Deterministic engine, CLI and tests (milestone 1) | Working |
 | Stdio MCP server with 10 typed tools (milestone 2) | Working, tested through a real client |
-| Agent (Strands), HTTP API | Not started |
+| Strands agent using those tools (milestone 3) | Working with a scripted test model; **no real model run yet** |
+| Evaluation: 14 scenarios, state-based grader | Deterministic arm run; model arms wait for a provider |
+| HTTP API | Not started |
 | Comparison of guarded and unguarded agents | Designed, nothing measured |
 | Cloud services | Not used |
 
-**There is no language model in the current version.** Commands and the MCP demo client are
-fixed programs that send structured input.
+**No real language model has been called yet.** The agent runs with a scripted test model that
+replays fixed steps, so everything around the model is real and tested, but nothing here shows
+how a real model behaves. Live runs need an explicit `--live` flag.
 
 ## Try it
 

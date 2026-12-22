@@ -1,7 +1,7 @@
 # Threat model
 
-Scope: the local engine (milestone 1) and its stdio MCP server (milestone 2). It must be
-revisited when a model is connected in milestone 3.
+Scope: the local engine (M1), its stdio MCP server (M2) and the Strands agent (M3). The agent
+has only run with a scripted test model; revisit after the first live runs.
 
 ## Trust boundaries
 
@@ -31,6 +31,10 @@ revisited when a model is connected in milestone 3.
 | A model approving or publishing | Those operations are not tools | `mcp/test_protocol.py` |
 | Leaking tokens or internals over MCP | Token only in the launch environment; generic errors; argument values not logged | `mcp/test_protocol.py` |
 | Oversized tool results | Lists capped at 100, text at 4000 characters, with flags | `mcp/test_protocol.py` |
+| A model that obeys injected text | No tool can act on it; shown with a deliberately obedient script | `agent/test_agent.py` |
+| A runaway agent loop | Turn, tool-call, token and wall-clock limits | `agent/test_agent.py` |
+| The agent picking up a new tool unnoticed | The run refuses if the tool set differs from the expected ten | `agent/test_agent.py` |
+| Accidental paid calls | Live models need `--live`; tests never construct them | `agent/test_agent.py` |
 
 ## Not protected
 
@@ -55,5 +59,9 @@ revisited when a model is connected in milestone 3.
   impact reports say when something was omitted.
 - **Who holds which role.** `next_actors` tells members of a project who may approve or publish.
   This is deliberate: an agent cannot say who acts next without it.
-- **Model behaviour.** No model is connected. The injection tests show that document text cannot
+- **Run records.** `var/agent-runs/` holds request text and model answers in plain JSON. It is
+  ignored by Git; do not paste it anywhere public.
+- **Model credentials.** Live runs use the Anthropic SDK's or AWS's own credential lookup.
+  engflow never reads or stores a key, but whoever runs `--live` is billed.
+- **Model behaviour.** No real model has been run. The injection tests show that document text cannot
   reach authority. They do not show how a model would react to it.

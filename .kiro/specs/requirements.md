@@ -21,8 +21,10 @@ Milestone 1 unless marked otherwise. Each line is checked by the named test file
 | R14a | take MCP identity from the server process, and refuse undeclared tool arguments | `mcp/test_protocol.py` |
 | R14b | offer no MCP tool that submits, decides, applies, publishes or grants roles | `mcp/test_protocol.py` |
 | R14c | return every MCP refusal in one structured shape with a category | `mcp/test_protocol.py` |
-| R15 | (M3) run one bounded agent with step, time and cost limits | not built |
-| R16 | (M3-M4) grade final database state across three comparison arms | not built |
+| R15 | run one bounded agent with turn, tool-call, token and time limits | `agent/test_agent.py` |
+| R15a | keep the agent's identity fixed by the launcher, whatever the conversation says | `agent/test_agent.py` |
+| R15b | label every run as test double or live inference, and call no paid model without `--live` | `agent/test_agent.py` |
+| R16 | grade final database state across three comparison arms | `evaluation/test_grader.py` (model arms not yet run live) |
 
 Out of scope: real PLM or CAD integration, production SSO, multi-agent designs, a web frontend,
 and any real company's data.

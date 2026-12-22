@@ -17,14 +17,23 @@ Built as planned, with these decisions settled. Details are in `docs/ARCHITECTUR
 - Added `get_change_request`, which was not in the original list. An agent cannot say what an
   approved change needs next without it.
 
-## M3: agent (next)
+## M3: agent - built 22 December 2026 (live run pending approval)
 
-- One Strands agent whose tools come from our MCP server through Strands' MCP client. It
-  starts our server process as the launcher, so it can pick the user only at launch time.
-- Fixed limits: number of model calls, tool calls per turn, wall-clock time and tokens. Every
-  run records the model ID, settings, prompt hash, tool-schema hash and a correlation ID.
-- Three labelled run modes: test double (scripted model responses, for tests only), recorded
-  replay (regression only, not inference), and live inference (needs approval).
-- Before writing code: check the current Strands Python SDK documentation and pin the version.
-  Before any paid call: present the provider options, prices from the official pages, and a
-  hard cap on the number of calls, and wait for approval.
+- `strands-agents` 1.70.0, not `strands-harness`. The harness is a batteries-included wrapper
+  that adds tools we did not choose; this project needs an exact, fixed tool list.
+- The agent's only tools come from our MCP server through `MCPClient`. The runner refuses to
+  start if the tool set differs from the expected ten.
+- Limits: Strands `limits` (turns, total tokens), a tool-call budget in a hook, and a wall-clock
+  timer on `cancel_signal`. Limits end the run with a stop reason; they do not raise.
+- Two arms for the experiment: plain (ordinary prompt, no guard) and guarded (engflow prompt
+  and grounding guard). Same server, so the same safety floor.
+- `ScriptedModel` is a test double, used in tests and `engflow agent demo` only.
+- Live providers: Anthropic API (`claude-opus-5-5` by default) or Bedrock (model id and region
+  must be given; none is guessed). Constructed only with `--live`.
+
+## M4: measurement (next)
+
+- Approved provider and budget first. Then 40-60 scenarios, written before looking at model
+  output, with the split decided per family.
+- Run plain and guarded on `dev`; analyse failures; change prompts or guards only on `dev`.
+- One final `--final` run of held-out scenarios, then the write-up, including null results.

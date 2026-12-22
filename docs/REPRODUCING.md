@@ -68,6 +68,23 @@ call and no argument values, is in `var\logs\mcp-server.log`.
 
 Every MCP command is a fixed client program. No language model is involved yet.
 
+## Agent and evaluation
+
+```powershell
+engflow agent demo                                   # scripted test model, free, no network
+engflow eval run --arm deterministic --split all     # grade the baseline arm, free
+```
+
+A live run calls a paid model and refuses to start without `--live`:
+
+```powershell
+ant auth login        # or set ANTHROPIC_API_KEY; engflow never reads the key itself
+engflow agent run "Find the controller revision being replaced ..." --as usr-mira --provider anthropic --live
+engflow eval run --arm guarded --provider anthropic --live      # dev split only
+```
+
+Run records go to `var\agent-runs\`, and evaluation results to `var\eval\<run id>\`.
+
 ## Demo users
 
 | User | Roles |

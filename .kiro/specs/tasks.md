@@ -58,10 +58,17 @@ Evidence: `.\scripts\check.ps1` (now also runs `engflow mcp demo`).
 
 ## M3: agent and evaluation harness (target 20-24 December)
 
-- [ ] Choose a model provider; any paid call needs explicit approval
-- [ ] Bounded agent with step, time and cost limits
-- [ ] 40-60 scenarios, split by family before any prompt tuning
-- [ ] State-based graders, with tests of the graders themselves
+- [x] Checked the current Strands docs; pinned `strands-agents[anthropic]==1.70.0` with hashes
+- [x] Bounded agent: MCP tools only, turn/tool/token/time limits, run records (`src/engflow/agent/`)
+- [x] Test double (`ScriptedModel`), clearly labelled; `engflow agent demo`
+- [x] Plain and guarded arms; grounding guard
+- [x] 14 scenarios (9 dev, 5 held-out, 10 families); state-based grader with its own tests
+- [x] Deterministic arm run: 14/14, 0 violations (a check on the scenarios, not a model result)
+- [ ] **Choose a model provider and budget (needs approval)**
+- [ ] First real inference run of the flagship request, recorded as live_inference
+- [ ] Run plain and guarded arms on `dev`
+
+Evidence: `.\scripts\check.ps1` (204 tests, four demos, deterministic evaluation).
 
 ## M4: measurement (target 25-29 December)
 
