@@ -87,7 +87,13 @@ Evidence: `.\scripts\check.ps1` (204 tests, four demos, deterministic evaluation
 |---|---|---|
 | G5 applied science | passed for one model | fresh database per scenario, state grader with tests, pre-registered plan, honest null result |
 
-## M5: readiness (30 December - 3 January)
+## M5: readiness (24 December 2026)
 
-- [ ] Clean-machine reproduction, limitations, explanation practised unaided
-- [ ] AWS architecture note from public sources
+- [x] Gemini free-tier provider wired in (`--provider gemini`); comparison pre-registered
+- [ ] Gemini held-out comparison: **run by the owner** with their own key (`docs/REPRODUCING.md`)
+- [x] Run-to-run variance measured on the local model (`var/experiments/`, summary in `docs/EVALUATION.md`)
+- [x] AWS architecture note from official documentation (`docs/AWS_ARCHITECTURE.md`)
+- [x] Design narrative (`docs/DESIGN.md`)
+- [x] Explanation practice: twelve self-checks, a two-minute pitch, interview questions (`understanding.md` Part 6)
+- [x] Final release check: full gate and clean install
+- [ ] Owner: practise Part 6 unaided; finish exercises 1-4

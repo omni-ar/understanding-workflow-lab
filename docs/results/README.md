@@ -11,4 +11,6 @@ under `var/` and are not committed.
 | `2026-12-23/final-guarded-dev.jsonl` | guarded | dev, 25 | qwen2.5:7b | round 3, after the last guard change |
 | `2026-12-23/final-*-heldout.jsonl` | plain, guarded | held-out, 21 | qwen2.5:7b | the confirmatory run, `--final` |
 
+| `2026-12-24/variance-*-dev.jsonl` | plain, guarded | 7 dev scenarios x 5 repeats | qwen2.5:7b | run-to-run variance; a selected subset |
+
 Reproduce a comparison: `engflow eval compare docs/results/2026-12-23/final-plain-heldout.jsonl docs/results/2026-12-23/final-guarded-heldout.jsonl`

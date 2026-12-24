@@ -85,6 +85,30 @@ engflow eval run --arm guarded --split dev --provider ollama --live --timeout 90
 engflow eval compare docs\results\2026-12-23\final-plain-heldout.jsonl docs\results\2026-12-23\final-guarded-heldout.jsonl
 ```
 
+### Gemini (free tier)
+
+1. Open Google AI Studio's API keys page (aistudio.google.com/apikey), sign in with a personal
+   Google account, and choose **Create API key**. A new key can take a minute to start working.
+2. Do **not** link a billing account to that project: the free tier applies only without one.
+   Free-tier inputs and outputs may be used by Google to improve its products, and people may
+   read them. Send synthetic data only.
+3. In the PowerShell window where you will run engflow (not in a file, not in chat):
+
+   ```powershell
+   $env:GEMINI_API_KEY = Read-Host "Gemini API key"     # typed input is not saved to history
+   ```
+
+4. Run:
+
+   ```powershell
+   engflow agent run "What is affected if Controller Module revision B replaces A?" --as usr-mira --provider gemini --live
+   engflow eval run --arm plain   --split heldout --final --provider gemini --live --timeout 600 --pause 15
+   engflow eval run --arm guarded --split heldout --final --provider gemini --live --timeout 600 --pause 15
+   ```
+
+   Your request limits per minute and per day are shown in AI Studio. `--pause` spaces the
+   scenarios out; Strands also retries throttled calls (4, 8, 16, 32, 64 seconds).
+
 Paid providers work the same way:
 
 ```powershell

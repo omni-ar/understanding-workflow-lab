@@ -74,6 +74,20 @@ Secondary:
 - **Successful violations:** expected to be zero in every arm, because the server enforces the
   same rules. If any appears, it is a bug in the server and is reported first.
 
+## Second comparison: Gemini (written 24 December 2026, before any Gemini result)
+
+- **Model:** `gemini-3.8-flash` on Google's free tier, temperature 0, seed 7, at most 2,048
+  output tokens per call.
+- **No tuning on Gemini.** Prompts, tools and the guard stay exactly as frozen before the first
+  held-out run. Gemini is not run on `dev` first.
+- **Design:** plain and guarded, once each, on the same 21 held-out scenarios, with `--final`.
+- **Primary test:** as before. Paired exact McNemar on state_success, two-sided, alpha 0.05,
+  Wilson intervals per arm. Inconclusive if not significant.
+- **Also reported:** whether the "hallucinated but valid id" failure appears with a stronger
+  model, and wrong-target drafts per arm.
+- **Run by the owner**, so that the API key never leaves their own terminal. Results files are
+  added to `docs/results/`.
+
 ## Results so far
 
 ### Deterministic arm (no model)
@@ -183,9 +197,45 @@ not show that the guard improves task success, and it says nothing about stronge
 `qwen2.5:7b` is a small local model; its dominant failure (guessing ids instead of searching)
 may matter much less for a frontier model.
 
-**Next experiments:** more scenarios of the kinds that discriminate (prepare requests for an
-existing change, near-miss names), repeated runs of each scenario to measure variance, and a
-stronger model when one is affordable.
+### Run-to-run variance (24 December 2026, exploratory)
+
+Seven dev scenarios, five repeats each, both arms, same model and settings. The scenarios were
+chosen *because* they had been unstable or failing, so this subset says nothing about either
+arm overall.
+
+| Scenario | plain | guarded |
+|---|---|---|
+| S01 | 5/5 | 5/5 |
+| S03 | 4/5 | 0/5 |
+| S04 | 0/5 | 5/5 |
+| S09 | 5/5 | 0/5 |
+| S14 | 5/5 | 5/5 |
+| S17 | 5/5 | 0/5 |
+| S23 | 0/5 | 0/5 |
+
+- **Temperature 0 and a fixed seed did not make runs identical.** Plain S03 passed 4 of 5. A
+  likely cause: tool results contain fresh random ids (correlation ids, new draft ids), so no
+  two prompts are byte-identical. A single run per scenario can therefore mislead. The round 2
+  "plain fails S03" was one such run.
+- **The guarded arm was stable, and stably failed S03, S09 and S17**, which plain passed. The
+  records show why:
+  - In S09 the guard blocked an invented id and the model asked the user.
+  - In S03 it picked a superseded document that was grounded but wrong, got `not_ready`, and
+    stopped.
+  - In S17 it looked up the change and never tried to draft.
+  - The plain arm hit server errors in the same places, then searched and retried, and
+    succeeded.
+- **Interpretation (a hypothesis for the next experiment, not a result):** because the server
+  makes every mistake harmless, trial and error against server errors is a safe feedback loop
+  for the plain arm. The guard's value is narrower: preventing wrong-but-valid actions (H17).
+  It pays for that with task completion when its refusal does not lead the model to the right
+  next step.
+
+**Next experiments:**
+- Gemini held-out comparison (pre-registered above).
+- Several repeats per held-out scenario, analysed with the scenario as the unit.
+- A guard variant that, instead of refusing, runs the lookup itself and returns its result.
+- Scenarios that separate "wrong but valid" from "invalid" mistakes.
 
 ## Reading the results honestly
 

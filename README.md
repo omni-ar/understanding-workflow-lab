@@ -59,5 +59,7 @@ To run commands yourself, see [docs/REPRODUCING.md](docs/REPRODUCING.md).
 - Over MCP, a client can read and prepare drafts only. Identity comes from the server process,
   never from tool arguments.
 
-How it works is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). What it does not protect
+The whole story in two pages is [docs/DESIGN.md](docs/DESIGN.md). How it works is in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and how it would run on AWS is in
+[docs/AWS_ARCHITECTURE.md](docs/AWS_ARCHITECTURE.md). What it does not protect
 against is in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
