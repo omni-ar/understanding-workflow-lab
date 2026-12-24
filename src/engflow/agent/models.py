@@ -8,9 +8,12 @@ machine. Tests never construct any of these.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 
 from strands.models import Model
+
+from engflow.errors import EngflowError
 
 DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5"
 DEFAULT_OLLAMA_MODEL = "qwen2.5:7b"
@@ -22,8 +25,8 @@ OLLAMA_CONTEXT_TOKENS = 16_384
 OLLAMA_SEED = 7
 
 
-class LiveModelRefused(RuntimeError):
-    pass
+class LiveModelRefused(EngflowError):
+    code = "live_model_refused"
 
 
 @dataclass(frozen=True)
@@ -56,7 +59,12 @@ def make_live_model(choice: ModelChoice, *, live: bool) -> Model:
         from strands.models.gemini import GeminiModel
 
         # The google-genai SDK reads GEMINI_API_KEY or GOOGLE_API_KEY (GOOGLE_API_KEY wins if
-        # both are set). engflow never reads, logs or stores the key.
+        # both are set). engflow only checks that one is present; it never logs or stores it.
+        if not (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")):
+            raise LiveModelRefused(
+                "no Gemini key in this terminal: run "
+                '$env:GEMINI_API_KEY = Read-Host "Gemini API key" first, in the same window'
+            )
         return GeminiModel(
             model_id=choice.model_id,
             params={"temperature": 0.0, "max_output_tokens": 2048, "seed": OLLAMA_SEED},

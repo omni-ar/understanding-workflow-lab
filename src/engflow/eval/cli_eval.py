@@ -14,7 +14,7 @@ from engflow.eval import run as runner
 from engflow.eval.scenarios import load, select
 from engflow.eval.stats import paired
 
-EXIT_OK, EXIT_USAGE = 0, 2
+EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
 
 
 def add_parser(top: Any) -> None:
@@ -92,6 +92,7 @@ def main(args: argparse.Namespace) -> int:
             print("Bedrock needs --model-id.")
             return EXIT_USAGE
         choice = ModelChoice(args.provider, model_id, args.region)
+        make_live_model(choice, live=True)  # fail now, not in the middle of the run
         results = runner.run_scenarios(
             args.arm,
             scenarios,
@@ -107,6 +108,13 @@ def main(args: argparse.Namespace) -> int:
         why = "; ".join(r.grade.violations + r.grade.wrong_drafts)
         print(f"  {r.grade.scenario_id}  {mark}  outcome={r.grade.outcome:<8} {why}")
     print(json.dumps(runner.summarize(results), indent=2))
+    if isinstance(results, runner.Results) and results.aborted:
+        print(f"RUN ABORTED at {results.aborted}")
+        print(
+            f"Partial results ({len(results)} scenarios) in {results.path}. "
+            "Do not compare them with a complete run; fix the cause and run the arm again."
+        )
+        return EXIT_FAILED
     if args.repeat > 1:
         print(json.dumps({"stability": runner.stability(results)}, indent=2))
     return EXIT_OK

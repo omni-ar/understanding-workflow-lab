@@ -109,6 +109,14 @@ engflow eval compare docs\results\2026-12-23\final-plain-heldout.jsonl docs\resu
    Your request limits per minute and per day are shown in AI Studio. `--pause` spaces the
    scenarios out; Strands also retries throttled calls (4, 8, 16, 32, 64 seconds).
 
+If something fails:
+
+| Message | Cause | Fix |
+|---|---|---|
+| `the saved session for usr-mira has expired` | Demo sessions last 8 hours | `engflow login usr-mira` again |
+| `no Gemini key in this terminal` | The key was set in another window, or not at all | Run the `Read-Host` line in the same window, then the command |
+| `RUN ABORTED at H07: ...` | A provider or network error stopped the run; finished scenarios are kept | Fix the cause (often a daily limit), then run that arm again from the start |
+
 Paid providers work the same way:
 
 ```powershell

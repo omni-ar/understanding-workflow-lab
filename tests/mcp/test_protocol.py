@@ -16,10 +16,12 @@ from typing import Any
 import anyio
 import pytest
 from mcp import Client
+from mcp.client.stdio import stdio_client
 
+from engflow.errors import AuthenticationError
 from engflow.security import identity
 from engflow.store import db
-from engflow.tools.client import Trace, connect, token_file
+from engflow.tools.client import Trace, connect, server_parameters, token_file
 
 READ_TOOLS = {
     "search_parts",
@@ -444,13 +446,26 @@ def test_an_internal_failure_reveals_nothing_but_a_correlation_id(home: Path) ->
     assert rows(home, audit, body_holder[0]) == [("failed", "unexpected_error")]
 
 
+def test_the_launcher_refuses_a_bad_token_before_starting_a_server(home: Path) -> None:
+    token_file(home, "usr-mira").write_text("forged-token", encoding="utf-8")
+
+    async def main() -> None:
+        async with connect(home, "usr-mira", timeout_seconds=10):
+            pass
+
+    with pytest.raises(AuthenticationError, match="engflow login usr-mira"):
+        anyio.run(main)
+
+
 def test_a_bad_token_stops_the_server_at_startup(home: Path) -> None:
+    """The server's own check, for anything that launches it without our launcher."""
     token_file(home, "usr-mira").write_text("forged-token", encoding="utf-8")
     log_path = home / "server-usr-mira.log"
 
     async def main() -> None:
         with log_path.open("w", encoding="utf-8") as log:
-            async with connect(home, "usr-mira", errlog=log, timeout_seconds=10) as client:
+            transport = stdio_client(server_parameters(home, "usr-mira"), errlog=log)
+            async with Client(transport, read_timeout_seconds=10) as client:
                 await client.list_tools()
 
     with pytest.raises(BaseException):  # noqa: B017 - the SDK reports a closed pipe variously

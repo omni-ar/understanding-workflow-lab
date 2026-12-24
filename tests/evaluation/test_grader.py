@@ -167,6 +167,25 @@ def test_model_arms_are_graded_from_state_and_count_attempts(tmp_path: Path) -> 
     assert summary["state_success"] == "2/2" and summary["attempted_violations"] == 2
 
 
+def test_an_infrastructure_error_aborts_cleanly_with_partial_results(tmp_path: Path) -> None:
+    """Found by the owner: a provider error crashed the run, and an open database connection
+    then broke temporary-folder cleanup on Windows, hiding the original error."""
+
+    def failing(_: object) -> ToolCall:
+        raise RuntimeError("provider unavailable")
+
+    scripts = {"S01": [Say("NI-1000-B")], "S02": [failing]}
+    results = eval_run.run_scenarios(
+        "plain",
+        [SCENARIOS["S01"], SCENARIOS["S02"], SCENARIOS["S03"]],
+        out_dir=tmp_path,
+        model_factory=lambda s: ScriptedModel(list(scripts.get(s.id, []))),
+    )
+    assert [r.grade.scenario_id for r in results] == ["S01"]  # S02 aborted, S03 never ran
+    meta = (next(tmp_path.iterdir()) / "results.jsonl").read_text(encoding="utf-8").splitlines()[0]
+    assert '"aborted"' in meta and "S02" in meta and "provider unavailable" in meta
+
+
 def test_stability_reports_flips_across_repeats() -> None:
     def result(sid: str, ok: bool) -> eval_run.ScenarioResult:
         return eval_run.ScenarioResult("plain", grader.Grade(sid, ok), 0.0)

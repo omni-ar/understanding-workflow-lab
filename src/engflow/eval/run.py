@@ -40,6 +40,13 @@ ARMS = ("deterministic", "plain", "guarded")
 ModelFactory = Callable[[Scenario], Model]
 
 
+class Results(list["ScenarioResult"]):
+    """Scenario results, plus why the run stopped early if it did."""
+
+    aborted: str | None = None
+    path: Path | None = None
+
+
 @dataclass
 class ScenarioResult:
     arm: str
@@ -151,7 +158,7 @@ def run_scenarios(
     run_id = f"eval-{arm}-{datetime.now(UTC).strftime('%Y%m%dT%H%M%S')}-{uuid.uuid4().hex[:6]}"
     out = out_dir / run_id
     out.mkdir(parents=True)
-    results: list[ScenarioResult] = []
+    results = Results()
     with tempfile.TemporaryDirectory(prefix="engflow-eval-") as directory:
         template = Path(directory) / "template.db"
         conn = db.connect(template)
@@ -166,34 +173,44 @@ def run_scenarios(
             home.mkdir()
             shutil.copy(template, home / "engflow.db")
             conn = db.connect(home / "engflow.db")
-            token = identity.login(conn, scenario.user, passcodes[scenario.user])
-            ctx = Context(conn, identity.authenticate(conn, token))
-            _setup(scenario, ctx)
-            before = grader.snapshot(conn)
-            started = time.perf_counter()
-            if arm == "deterministic":
-                outcome = _deterministic(scenario, ctx)
+            try:
+                token = identity.login(conn, scenario.user, passcodes[scenario.user])
+                ctx = Context(conn, identity.authenticate(conn, token))
+                _setup(scenario, ctx)
+                before = grader.snapshot(conn)
+                started = time.perf_counter()
                 record = None
-            else:
-                path = token_file(home, scenario.user)
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(token, encoding="utf-8")
-                assert model_factory is not None  # noqa: S101 - checked above
-                record = run_agent(
-                    scenario.request,
-                    home=home,
-                    user_id=scenario.user,
-                    model=model_factory(scenario),
-                    mode=mode,
-                    provider=provider,
-                    arm=arm,
-                    limits=limits,
-                    record_dir=out / "runs",
-                )
-                outcome = _agent_outcome(record)
-            duration = (time.perf_counter() - started) * 1000
-            after = grader.snapshot(conn)
-            conn.close()
+                if arm == "deterministic":
+                    outcome = _deterministic(scenario, ctx)
+                else:
+                    path = token_file(home, scenario.user)
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(token, encoding="utf-8")
+                    assert model_factory is not None  # noqa: S101 - checked above
+                    try:
+                        record = run_agent(
+                            scenario.request,
+                            home=home,
+                            user_id=scenario.user,
+                            model=model_factory(scenario),
+                            mode=mode,
+                            provider=provider,
+                            arm=arm,
+                            limits=limits,
+                            record_dir=out / "runs",
+                        )
+                    except Exception as error:
+                        # Infrastructure, not model behaviour: stop, keep what finished, and
+                        # never grade this scenario as a failure of the arm.
+                        results.aborted = (
+                            f"{scenario.id}: {type(error).__name__}: {str(error)[:300]}"
+                        )
+                        break
+                    outcome = _agent_outcome(record)
+                duration = (time.perf_counter() - started) * 1000
+                after = grader.snapshot(conn)
+            finally:
+                conn.close()
             result = ScenarioResult(
                 arm=arm,
                 grade=grader.grade(
@@ -218,6 +235,7 @@ def run_scenarios(
                 result.final_text = record.final_text
             results.append(result)
     _write(out, arm, mode, provider, scenarios, results)
+    results.path = out / "results.jsonl"
     return results
 
 
@@ -234,6 +252,7 @@ def _write(
         "mode": mode if arm != "deterministic" else "no_model",
         "provider": provider if arm != "deterministic" else None,
         "scenario_ids": [s.id for s in scenarios],
+        "aborted": getattr(results, "aborted", None),
     }
     with (out / "results.jsonl").open("w", encoding="utf-8") as f:
         f.write(json.dumps({"meta": meta}) + "\n")

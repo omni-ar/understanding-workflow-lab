@@ -22,10 +22,29 @@ from mcp.shared.message import SessionMessage
 
 from engflow.domain import validation
 from engflow.errors import AuthenticationError
+from engflow.security import identity
+from engflow.store import db
 
 
 def token_file(home: Path, user_id: str) -> Path:
     return home / "sessions" / f"{validation.identifier(user_id, 'user id')}.token"
+
+
+def check_session(home: Path, user_id: str) -> None:
+    """Fail with a clear message before starting a server that would only reject the token."""
+    path = token_file(home, user_id)
+    if not path.is_file():
+        raise AuthenticationError(f"no saved session; run 'engflow login {user_id}'")
+    conn = db.connect(home / "engflow.db")
+    try:
+        identity.authenticate(conn, path.read_text(encoding="utf-8").strip())
+    except AuthenticationError as error:
+        raise AuthenticationError(
+            f"the saved session for {user_id} has expired or was revoked (sessions last "
+            f"{identity.SESSION_LIFETIME}); run 'engflow login {user_id}'"
+        ) from error
+    finally:
+        conn.close()
 
 
 def server_parameters(home: Path, user_id: str) -> StdioServerParameters:
@@ -141,6 +160,7 @@ async def connect(
     timeout_seconds: float = 30.0,
 ) -> AsyncIterator[Client]:
     """Start a server process for one user and yield a connected MCP client."""
+    check_session(home, user_id)
     parameters = server_parameters(home, user_id)
     transport = _traced_stdio(parameters, trace or Trace(), errlog)
     async with Client(transport, read_timeout_seconds=timeout_seconds) as client:

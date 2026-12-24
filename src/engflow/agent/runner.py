@@ -38,7 +38,8 @@ from strands.models import Model
 from strands.tools.mcp import MCPClient
 
 from engflow.agent.prompt import PLAIN_PROMPT, SYSTEM_PROMPT
-from engflow.tools.client import server_parameters
+from engflow.errors import StoreError
+from engflow.tools.client import check_session, server_parameters
 
 EXPECTED_TOOLS = frozenset(
     {
@@ -250,6 +251,7 @@ def run_agent(
         raise ValueError(f"arm must be one of {ARMS}")
     prompt = SYSTEM_PROMPT if arm == "guarded" else PLAIN_PROMPT
     limits = limits or RunLimits()
+    check_session(home, user_id)
     parameters = server_parameters(home, user_id)  # holds the token; never logged
     (home / "logs").mkdir(parents=True, exist_ok=True)
     server_log = (home / "logs" / "mcp-server.log").open("a", encoding="utf-8")
@@ -277,14 +279,20 @@ def run_agent(
     hooks: list[Any] = [RunGuard(record, limits, cancel)]
     if arm == "guarded":
         hooks.append(GroundingGuard(request))
-    agent = Agent(
-        model=model,
-        tools=[client],
-        system_prompt=prompt,
-        callback_handler=None,  # no printing; the record is the output
-        hooks=hooks,
-        load_tools_from_directory=False,
-    )
+    try:
+        agent = Agent(
+            model=model,
+            tools=[client],
+            system_prompt=prompt,
+            callback_handler=None,  # no printing; the record is the output
+            hooks=hooks,
+            load_tools_from_directory=False,
+        )
+    except Exception as error:
+        server_log.close()
+        raise StoreError(
+            f"the MCP server for {user_id} did not start; see {home / 'logs' / 'mcp-server.log'}"
+        ) from error
     timer = threading.Timer(limits.timeout_seconds, cancel.set)
     started = time.perf_counter()
     try:

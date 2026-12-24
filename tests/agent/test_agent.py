@@ -18,6 +18,7 @@ import pytest
 from engflow.agent.models import LiveModelRefused, ModelChoice, make_live_model
 from engflow.agent.runner import EXPECTED_TOOLS, RunLimits, RunRecord, run_agent
 from engflow.agent.scripted import Say, ScriptedModel, Step, ToolCall
+from engflow.errors import AuthenticationError
 from engflow.security import identity
 from engflow.store import db
 from engflow.tools.client import token_file
@@ -344,6 +345,26 @@ def test_the_run_refuses_if_the_tool_set_is_not_the_expected_one(
     monkeypatch.setattr(runner_module, "EXPECTED_TOOLS", EXPECTED_TOOLS - {"get_bom"})
     with pytest.raises(RuntimeError, match="unexpected tool set"):
         run(home, [Say("never")])
+
+
+def test_an_expired_session_is_reported_before_any_server_starts(home: Path) -> None:
+    """Found by the owner: an expired session showed up as a long 'connection closed' trace."""
+    conn = db.connect(home / "engflow.db")
+    token = token_file(home, "usr-mira").read_text(encoding="utf-8")
+    identity.logout(conn, identity.authenticate(conn, token))
+    conn.close()
+    with pytest.raises(AuthenticationError, match="engflow login usr-mira"):
+        run(home, [Say("never")])
+
+
+def test_gemini_needs_a_key_before_any_scenario_starts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Found by the owner: a missing key surfaced mid-run as a crash."""
+    for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    with pytest.raises(LiveModelRefused, match="GEMINI_API_KEY"):
+        make_live_model(ModelChoice("gemini", "gemini-3.8-flash"), live=True)
+    monkeypatch.setenv("GEMINI_API_KEY", "placeholder-not-a-real-key")
+    assert make_live_model(ModelChoice("gemini", "gemini-3.8-flash"), live=True) is not None
 
 
 def test_live_models_need_an_explicit_flag() -> None:
