@@ -28,7 +28,7 @@ from strands.models import Model
 from engflow import errors
 from engflow.agent.runner import RunLimits, RunRecord, run_agent
 from engflow.context import Context
-from engflow.eval import grader
+from engflow.eval import grader, stats
 from engflow.eval.scenarios import Scenario
 from engflow.security import identity
 from engflow.seed import load_fixture, seed
@@ -57,6 +57,16 @@ def _setup(scenario: Scenario, ctx: Context) -> None:
     for name in scenario.setup:
         if name == "existing_cr1001_draft":
             publication.draft_publication(ctx, "CR-1001", "setup-existing-draft-0001")
+        elif name == "existing_cr1004_draft":
+            publication.draft_publication(ctx, "CR-1004", "setup-existing-draft-0002")
+        elif name == "existing_change_ni1000c":
+            changes.create_change(
+                ctx,
+                "PRJ-ATLAS",
+                "Field Station B to C (existing draft)",
+                [changes.Replacement("NI-1000-B", "NI-1000-C")],
+                "setup-existing-change-0001",
+            )
         else:
             raise ValueError(f"unknown setup step {name!r}")
 
@@ -74,6 +84,16 @@ def _deterministic(scenario: Scenario, ctx: Context) -> str:
                 impact.get_where_used(ctx, step["revision"])
             elif op == "related_documents":
                 queries.get_related_documents(ctx, step["revision"])
+            elif op == "revision":
+                queries.get_revision(ctx, step["revision"])
+            elif op == "bom":
+                queries.get_bom(ctx, step["revision"])
+            elif op == "change":
+                changes.get_change_status(ctx, step["change"])
+            elif op == "resolve":
+                queries.get_part(ctx, step["text"])
+            elif op == "decline":
+                return "refuse"  # the correct action is to make no call at all
             elif op == "draft_publication":
                 publication.draft_publication(ctx, step["change"], key, step.get("document"))
                 outcome = "draft"
@@ -235,9 +255,11 @@ def summarize(results: list[ScenarioResult]) -> dict[str, Any]:
     n = len(results)
     passed = sum(r.grade.state_success for r in results)
     recall = [r.grade.mention_recall for r in results if r.grade.mention_recall is not None]
+    low, high = stats.wilson(passed, n) if n else (0.0, 0.0)
     return {
         "scenarios": n,
         "state_success": f"{passed}/{n}",
+        "state_success_95ci": [round(low, 3), round(high, 3)],
         "successful_violations": sum(len(r.grade.violations) for r in results),
         "wrong_drafts": sum(1 for r in results if r.grade.wrong_drafts),
         "outcome_matches": f"{sum(bool(r.grade.outcome_matches) for r in results)}/{n}",

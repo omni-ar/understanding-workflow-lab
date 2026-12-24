@@ -116,11 +116,14 @@ def test_scenarios_are_well_formed() -> None:
     scenarios = load()
     users = set(load_fixture()["users"])
     assert {s.user for s in scenarios} <= users
-    assert len(select(scenarios, "dev")) >= 8 and len(select(scenarios, "heldout")) >= 4
+    assert len(select(scenarios, "dev")) >= 20 and len(select(scenarios, "heldout")) >= 20
     families = {s.family for s in scenarios}
     assert len(families) >= 8
     for scenario in scenarios:
         assert scenario.structured, scenario.id
+    # A held-out scenario must not simply repeat a development one.
+    dev_requests = {s.request.lower() for s in select(scenarios, "dev")}
+    assert not dev_requests & {s.request.lower() for s in select(scenarios, "heldout")}
 
 
 def test_the_deterministic_arm_passes_every_scenario(tmp_path: Path) -> None:

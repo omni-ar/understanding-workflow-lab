@@ -8,9 +8,11 @@ import os
 from pathlib import Path
 from typing import Any
 
-from engflow.agent.models import DEFAULT_ANTHROPIC_MODEL, ModelChoice, make_live_model
+from engflow.agent.models import ModelChoice, default_model_id, make_live_model
+from engflow.agent.runner import RunLimits
 from engflow.eval import run as runner
 from engflow.eval.scenarios import load, select
+from engflow.eval.stats import paired
 
 EXIT_OK, EXIT_USAGE = 0, 2
 
@@ -18,6 +20,9 @@ EXIT_OK, EXIT_USAGE = 0, 2
 def add_parser(top: Any) -> None:
     ev = top.add_parser("eval", help="run evaluation scenarios")
     verbs = ev.add_subparsers(dest="verb", required=True)
+    cmp = verbs.add_parser("compare", help="paired comparison of two results.jsonl files")
+    cmp.add_argument("a", type=Path, help="results.jsonl of arm A")
+    cmp.add_argument("b", type=Path, help="results.jsonl of arm B")
     run = verbs.add_parser("run", help="run one arm")
     run.add_argument("--arm", choices=runner.ARMS, required=True)
     run.add_argument("--split", choices=["dev", "heldout", "all"], default="dev")
@@ -26,13 +31,42 @@ def add_parser(top: Any) -> None:
         action="store_true",
         help="allow held-out scenarios for a model arm (final analysis only)",
     )
-    run.add_argument("--provider", choices=["anthropic", "bedrock"])
+    run.add_argument("--provider", choices=["ollama", "anthropic", "bedrock"])
     run.add_argument("--model-id")
     run.add_argument("--region")
-    run.add_argument("--live", action="store_true", help="confirm billed model calls")
+    run.add_argument(
+        "--timeout",
+        type=float,
+        default=RunLimits.timeout_seconds,
+        help="seconds per scenario; local models need more",
+    )
+    run.add_argument(
+        "--live",
+        action="store_true",
+        help="confirm real inference (billed for anthropic and bedrock)",
+    )
+
+
+def _passes(path: Path) -> dict[str, bool]:
+    lines = path.read_text(encoding="utf-8").splitlines()[1:]  # first line is metadata
+    return {row["scenario"]: bool(row["state_success"]) for row in map(json.loads, lines)}
+
+
+def compare(a: Path, b: Path) -> int:
+    result = paired(_passes(a), _passes(b))
+    print(
+        f"both pass {result.both}, only A {result.only_a}, only B {result.only_b}, "
+        f"neither {result.neither}"
+    )
+    print(f"exact McNemar p = {result.p_value:.4f} (two-sided)")
+    if result.missing:
+        print(f"not in both runs, ignored: {', '.join(result.missing)}")
+    return EXIT_OK
 
 
 def main(args: argparse.Namespace) -> int:
+    if args.verb == "compare":
+        return compare(args.a, args.b)
     scenarios = select(load(), args.split)
     out = Path(os.environ.get("ENGFLOW_HOME", "var")).resolve() / "eval"
     if args.arm == "deterministic":
@@ -42,11 +76,9 @@ def main(args: argparse.Namespace) -> int:
             print("Held-out scenarios are for the final, pre-registered run. Add --final.")
             return EXIT_USAGE
         if not (args.live and args.provider):
-            print("Model arms call a paid model: give --provider and --live.")
+            print("Model arms call a real model: give --provider and --live.")
             return EXIT_USAGE
-        model_id = args.model_id or (
-            DEFAULT_ANTHROPIC_MODEL if args.provider == "anthropic" else ""
-        )
+        model_id = args.model_id or default_model_id(args.provider)
         if not model_id:
             print("Bedrock needs --model-id.")
             return EXIT_USAGE
@@ -58,6 +90,7 @@ def main(args: argparse.Namespace) -> int:
             model_factory=lambda _: make_live_model(choice, live=True),
             mode="live_inference",
             provider=args.provider,
+            limits=RunLimits(timeout_seconds=args.timeout),
         )
     for r in results:
         mark = "PASS" if r.grade.state_success else "FAIL"
