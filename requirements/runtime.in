@@ -2,5 +2,5 @@
 # workflows) still uses only the standard library.
 mcp==2.3.0
 # Agent loop (M3). boto3 comes with it for Bedrock; the anthropic extra adds the Claude API
-# client, the ollama extra the local Ollama client. None is called without --live.
-strands-agents[anthropic,ollama]==1.70.0
+# client, gemini the Google Gemini client, ollama the local Ollama client. None is called without --live.
+strands-agents[anthropic,gemini,ollama]==1.70.0

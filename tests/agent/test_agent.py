@@ -347,7 +347,12 @@ def test_the_run_refuses_if_the_tool_set_is_not_the_expected_one(
 
 
 def test_live_models_need_an_explicit_flag() -> None:
-    with pytest.raises(LiveModelRefused):
-        make_live_model(ModelChoice("anthropic", "claude-opus-5-5"), live=False)
+    for provider, model_id in (
+        ("anthropic", "claude-opus-5-5"),
+        ("gemini", "gemini-3.8-flash"),
+        ("ollama", "qwen2.5:7b"),
+    ):
+        with pytest.raises(LiveModelRefused):
+            make_live_model(ModelChoice(provider, model_id), live=False)
     with pytest.raises(LiveModelRefused):
         make_live_model(ModelChoice("bedrock", "some-model"), live=True)  # no region given

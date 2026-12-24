@@ -21,8 +21,13 @@ def add_parser(top: Any) -> None:
     run = verbs.add_parser("run", help="one request with a real model (needs --live)")
     run.add_argument("request")
     run.add_argument("--as", dest="actor", required=True, metavar="USER_ID")
-    run.add_argument("--provider", choices=["ollama", "anthropic", "bedrock"], required=True)
-    run.add_argument("--model-id", help="defaults: ollama qwen2.5:7b, anthropic claude-opus-5-5")
+    run.add_argument(
+        "--provider", choices=["ollama", "gemini", "anthropic", "bedrock"], required=True
+    )
+    run.add_argument(
+        "--model-id",
+        help="defaults: ollama qwen2.5:7b, gemini gemini-3.8-flash, anthropic claude-opus-5-5",
+    )
     run.add_argument("--arm", choices=["guarded", "plain"], default="guarded")
     run.add_argument("--region", help="AWS region, required for bedrock")
     run.add_argument(

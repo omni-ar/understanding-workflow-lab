@@ -1,8 +1,9 @@
 """Real model providers. Nothing here runs unless the caller passes live=True (the --live flag).
 
-anthropic and bedrock are billed per token. ollama runs a model already on this machine through
-the local Ollama server: real inference, no cost, nothing leaves the computer. Tests never
-construct any of these.
+anthropic and bedrock are billed per token. gemini uses Google's free tier when the key's
+project has no billing account (Google may use free-tier inputs and outputs to improve its
+products, and people may read them: synthetic data only). ollama runs a model already on this
+machine. Tests never construct any of these.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from strands.models import Model
 
 DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5"
 DEFAULT_OLLAMA_MODEL = "qwen2.5:7b"
+DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 OLLAMA_HOST = "http://127.0.0.1:11434"
 # Ollama's default context is small and it silently drops the *start* of a longer prompt,
 # which is where the system prompt and tool list live. Set it explicitly.
@@ -26,7 +28,7 @@ class LiveModelRefused(RuntimeError):
 
 @dataclass(frozen=True)
 class ModelChoice:
-    provider: str  # "anthropic", "bedrock" or "ollama"
+    provider: str  # "anthropic", "bedrock", "gemini" or "ollama"
     model_id: str
     region: str | None = None
     max_tokens: int = 16_000
@@ -50,6 +52,15 @@ def make_live_model(choice: ModelChoice, *, live: bool) -> Model:
         return BedrockModel(
             model_id=choice.model_id, region_name=choice.region, max_tokens=choice.max_tokens
         )
+    if choice.provider == "gemini":
+        from strands.models.gemini import GeminiModel
+
+        # The google-genai SDK reads GEMINI_API_KEY or GOOGLE_API_KEY (GOOGLE_API_KEY wins if
+        # both are set). engflow never reads, logs or stores the key.
+        return GeminiModel(
+            model_id=choice.model_id,
+            params={"temperature": 0.0, "max_output_tokens": 2048, "seed": OLLAMA_SEED},
+        )
     if choice.provider == "ollama":
         from strands.models.ollama import OllamaModel
 
@@ -65,4 +76,8 @@ def make_live_model(choice: ModelChoice, *, live: bool) -> Model:
 
 
 def default_model_id(provider: str) -> str:
-    return {"anthropic": DEFAULT_ANTHROPIC_MODEL, "ollama": DEFAULT_OLLAMA_MODEL}.get(provider, "")
+    return {
+        "anthropic": DEFAULT_ANTHROPIC_MODEL,
+        "gemini": DEFAULT_GEMINI_MODEL,
+        "ollama": DEFAULT_OLLAMA_MODEL,
+    }.get(provider, "")

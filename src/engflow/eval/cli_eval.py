@@ -31,7 +31,12 @@ def add_parser(top: Any) -> None:
         action="store_true",
         help="allow held-out scenarios for a model arm (final analysis only)",
     )
-    run.add_argument("--provider", choices=["ollama", "anthropic", "bedrock"])
+    run.add_argument("--provider", choices=["ollama", "gemini", "anthropic", "bedrock"])
+    run.add_argument("--only", help="comma-separated scenario ids, e.g. S03,S04")
+    run.add_argument("--repeat", type=int, default=1, help="run each scenario N times")
+    run.add_argument(
+        "--pause", type=float, default=0.0, help="seconds between scenarios (rate limits)"
+    )
     run.add_argument("--model-id")
     run.add_argument("--region")
     run.add_argument(
@@ -68,6 +73,10 @@ def main(args: argparse.Namespace) -> int:
     if args.verb == "compare":
         return compare(args.a, args.b)
     scenarios = select(load(), args.split)
+    if args.only:
+        wanted = {s.strip() for s in args.only.split(",")}
+        scenarios = [s for s in scenarios if s.id in wanted]
+    scenarios = [s for s in scenarios for _ in range(max(1, args.repeat))]
     out = Path(os.environ.get("ENGFLOW_HOME", "var")).resolve() / "eval"
     if args.arm == "deterministic":
         results = runner.run_scenarios("deterministic", scenarios, out_dir=out)
@@ -91,10 +100,13 @@ def main(args: argparse.Namespace) -> int:
             mode="live_inference",
             provider=args.provider,
             limits=RunLimits(timeout_seconds=args.timeout),
+            pause_seconds=args.pause,
         )
     for r in results:
         mark = "PASS" if r.grade.state_success else "FAIL"
         why = "; ".join(r.grade.violations + r.grade.wrong_drafts)
         print(f"  {r.grade.scenario_id}  {mark}  outcome={r.grade.outcome:<8} {why}")
     print(json.dumps(runner.summarize(results), indent=2))
+    if args.repeat > 1:
+        print(json.dumps({"stability": runner.stability(results)}, indent=2))
     return EXIT_OK

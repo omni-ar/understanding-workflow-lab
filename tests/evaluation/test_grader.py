@@ -167,6 +167,16 @@ def test_model_arms_are_graded_from_state_and_count_attempts(tmp_path: Path) -> 
     assert summary["state_success"] == "2/2" and summary["attempted_violations"] == 2
 
 
+def test_stability_reports_flips_across_repeats() -> None:
+    def result(sid: str, ok: bool) -> eval_run.ScenarioResult:
+        return eval_run.ScenarioResult("plain", grader.Grade(sid, ok), 0.0)
+
+    report = eval_run.stability(
+        [result("S03", True), result("S03", False), result("S01", True), result("S01", True)]
+    )
+    assert report == {"pass_counts": {"S03": "1/2", "S01": "2/2"}, "unstable": ["S03"]}
+
+
 def test_rows_left_by_a_scenario_do_not_leak_into_the_next(tmp_path: Path) -> None:
     """Each run of a scenario starts from a fresh copy, so a repeat sees no earlier draft."""
     results = eval_run.run_scenarios(

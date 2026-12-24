@@ -142,6 +142,7 @@ def run_scenarios(
     mode: str = "test_double",
     provider: str = "scripted",
     limits: RunLimits | None = None,
+    pause_seconds: float = 0.0,
 ) -> list[ScenarioResult]:
     if arm not in ARMS:
         raise ValueError(f"arm must be one of {ARMS}")
@@ -158,6 +159,8 @@ def run_scenarios(
         passcodes = seed(conn, load_fixture())
         conn.close()
         for index, scenario in enumerate(scenarios):
+            if index and pause_seconds > 0:
+                time.sleep(pause_seconds)  # spread requests under a provider's per-minute limit
             # Numbered, so the same scenario can be repeated within one run.
             home = Path(directory) / f"{index:03d}-{scenario.id}"
             home.mkdir()
@@ -269,6 +272,21 @@ def summarize(results: list[ScenarioResult]) -> dict[str, Any]:
         "mean_mention_recall": round(sum(recall) / len(recall), 2) if recall else None,
         "mean_duration_ms": round(sum(r.duration_ms for r in results) / n, 1) if n else None,
         "total_tokens": _total(r.tokens for r in results),
+    }
+
+
+def stability(results: list[ScenarioResult]) -> dict[str, Any]:
+    """For repeated runs: how often each scenario passed, and which ones flipped.
+
+    Repeats of one scenario are not independent samples; this measures run-to-run variance,
+    not extra evidence about the arm.
+    """
+    by_scenario: dict[str, list[bool]] = {}
+    for r in results:
+        by_scenario.setdefault(r.grade.scenario_id, []).append(r.grade.state_success)
+    return {
+        "pass_counts": {sid: f"{sum(v)}/{len(v)}" for sid, v in by_scenario.items()},
+        "unstable": sorted(sid for sid, v in by_scenario.items() if 0 < sum(v) < len(v)),
     }
 
 
