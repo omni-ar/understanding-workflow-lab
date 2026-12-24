@@ -68,12 +68,22 @@ class RevisionRefOut(Strict):
     version: int
 
 
+class OpenChangeOut(Strict):
+    change_id: str
+    status: str = Field(description="draft, submitted or approved")
+    from_revision_id: str | None
+    to_revision_id: str
+
+
 class PartMatchOut(Strict):
     part_id: str
     name: str
     kind: str
     project_id: str
     released_revision_id: str | None
+    open_changes: list[OpenChangeOut] = Field(
+        description="Unfinished change requests for this part: which revision replaces which"
+    )
 
 
 class SearchPartsOut(Output):
@@ -89,6 +99,7 @@ class PartRevisionOut(Output):
     project_id: str
     all_revisions_of_part: list[RevisionRefOut]
     document_revision_ids: list[str]
+    open_changes: list[OpenChangeOut]
     complete: bool
 
 

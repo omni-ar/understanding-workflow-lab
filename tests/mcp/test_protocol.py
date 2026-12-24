@@ -121,6 +121,17 @@ def test_results_cross_the_wire_intact(home: Path) -> None:
         assert revision["revision"]["lifecycle_state"] == "in_review"
         assert revision["document_revision_ids"] == ["DOC-100-2"]
 
+        _, found = await call(client, "search_parts", query="NI-1100")
+        assert found["matches"][0]["open_changes"] == [
+            {
+                "change_id": "CR-1001",
+                "status": "approved",
+                "from_revision_id": "NI-1100-A",
+                "to_revision_id": "NI-1100-B",
+            }
+        ]
+        assert revision["open_changes"][0]["change_id"] == "CR-1001"
+
         _, change = await call(client, "get_change_request", change_id="CR-1003")
         assert change["status"] == "submitted"
         assert set(change["next_actors"]) == {"usr-ines", "usr-lena", "usr-theo"}

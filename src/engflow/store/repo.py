@@ -122,6 +122,24 @@ def parts_matching(conn: sqlite3.Connection, text: str) -> list[Part]:
     return [Part(*row) for row in rows]
 
 
+def all_parts(conn: sqlite3.Connection) -> list[Part]:
+    """Every part. Fine for this small catalogue; a large one would use SQLite FTS5."""
+    return [Part(*row) for row in conn.execute(f"{_PART} ORDER BY id")]
+
+
+def open_changes_for_part(
+    conn: sqlite3.Connection, part_id: str
+) -> list[tuple[str, str, str | None, str]]:
+    """(change id, status, from revision, to revision) for unfinished changes to a part."""
+    rows = conn.execute(
+        "SELECT c.id, c.status, i.from_revision_id, i.to_revision_id "
+        "FROM change_items AS i JOIN change_requests AS c ON c.id = i.change_id "
+        "WHERE i.part_id = ? AND c.status IN ('draft', 'submitted', 'approved') ORDER BY c.id",
+        (part_id,),
+    )
+    return [(r[0], r[1], r[2], r[3]) for r in rows]
+
+
 def revisions_of(conn: sqlite3.Connection, part_id: str) -> list[PartRevision]:
     rows = conn.execute(f"{_REVISION} WHERE r.part_id = ? ORDER BY r.revision", (part_id,))
     return [PartRevision(*row) for row in rows]

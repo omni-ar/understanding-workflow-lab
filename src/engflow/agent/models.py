@@ -1,7 +1,8 @@
-"""Live model providers. Constructing one costs nothing; calling it is billed.
+"""Real model providers. Nothing here runs unless the caller passes live=True (the --live flag).
 
-Nothing in this module runs unless the caller passes live=True, which the CLI exposes only as
-an explicit --live flag. Tests never construct these.
+anthropic and bedrock are billed per token. ollama runs a model already on this machine through
+the local Ollama server: real inference, no cost, nothing leaves the computer. Tests never
+construct any of these.
 """
 
 from __future__ import annotations
@@ -11,6 +12,12 @@ from dataclasses import dataclass
 from strands.models import Model
 
 DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5"
+DEFAULT_OLLAMA_MODEL = "qwen2.5:7b"
+OLLAMA_HOST = "http://127.0.0.1:11434"
+# Ollama's default context is small and it silently drops the *start* of a longer prompt,
+# which is where the system prompt and tool list live. Set it explicitly.
+OLLAMA_CONTEXT_TOKENS = 16_384
+OLLAMA_SEED = 7
 
 
 class LiveModelRefused(RuntimeError):
@@ -19,7 +26,7 @@ class LiveModelRefused(RuntimeError):
 
 @dataclass(frozen=True)
 class ModelChoice:
-    provider: str  # "anthropic" or "bedrock"
+    provider: str  # "anthropic", "bedrock" or "ollama"
     model_id: str
     region: str | None = None
     max_tokens: int = 16_000
@@ -43,4 +50,19 @@ def make_live_model(choice: ModelChoice, *, live: bool) -> Model:
         return BedrockModel(
             model_id=choice.model_id, region_name=choice.region, max_tokens=choice.max_tokens
         )
+    if choice.provider == "ollama":
+        from strands.models.ollama import OllamaModel
+
+        return OllamaModel(
+            OLLAMA_HOST,
+            model_id=choice.model_id,
+            temperature=0.0,  # as repeatable as a local model allows; not a guarantee
+            max_tokens=2048,
+            keep_alive="10m",
+            options={"num_ctx": OLLAMA_CONTEXT_TOKENS, "seed": OLLAMA_SEED},
+        )
     raise LiveModelRefused(f"unknown provider {choice.provider!r}")
+
+
+def default_model_id(provider: str) -> str:
+    return {"anthropic": DEFAULT_ANTHROPIC_MODEL, "ollama": DEFAULT_OLLAMA_MODEL}.get(provider, "")

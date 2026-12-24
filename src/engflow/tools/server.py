@@ -120,6 +120,18 @@ def _truncate(text: str) -> tuple[str, bool]:
     return (text[: s.MAX_TEXT_CHARS], True) if len(text) > s.MAX_TEXT_CHARS else (text, False)
 
 
+def _open_changes(changes_: tuple[queries.OpenChangeRef, ...]) -> list[s.OpenChangeOut]:
+    return [
+        s.OpenChangeOut(
+            change_id=c.change_id,
+            status=c.status,
+            from_revision_id=c.from_revision_id,
+            to_revision_id=c.to_revision_id,
+        )
+        for c in changes_[: s.MAX_LIST]
+    ]
+
+
 def _ref(r: RevisionRef | repo_types.PartRevision) -> s.RevisionRefOut:
     rid = r.revision_id if isinstance(r, RevisionRef) else r.id
     return s.RevisionRefOut(
@@ -316,9 +328,11 @@ def build_server(db_path: Path, actor: Actor) -> MCPServer:
 
     @tool(title="Search parts", read_only=True)
     def search_parts(ctx: Context, query: s.PartReference) -> s.SearchPartsOut:
-        """Find parts whose id equals, or whose name contains, the query (case-insensitive).
-        Returns up to 20 visible matches with each part's released revision. Use it to turn
-        a name like "controller" into exact ids before calling other tools."""
+        """Find parts whose id equals, or whose name contains, the query (case-insensitive);
+        if nothing matches the whole phrase, parts matching most of its words. Returns up to 20
+        visible matches with each part's released revision and its open change requests
+        (which revision is replacing which). Use it to turn a name like "controller" into
+        exact ids, and to find an existing change, before calling other tools."""
         found = queries.search_parts(ctx, query)
         return s.SearchPartsOut(
             correlation_id=ctx.correlation_id,
@@ -330,6 +344,7 @@ def build_server(db_path: Path, actor: Actor) -> MCPServer:
                     kind=m.kind,
                     project_id=m.project_id,
                     released_revision_id=m.released_revision_id,
+                    open_changes=_open_changes(m.open_changes),
                 )
                 for m in found.matches
             ],
@@ -338,8 +353,8 @@ def build_server(db_path: Path, actor: Actor) -> MCPServer:
 
     @tool(title="Get part revision", read_only=True)
     def get_part_revision(ctx: Context, revision_id: s.RevisionId) -> s.PartRevisionOut:
-        """One part revision: lifecycle state, version, every revision of the same part, and
-        the ids of documents linked to it."""
+        """One part revision: lifecycle state, version, every revision of the same part, the
+        ids of documents linked to it, and open change requests for the part."""
         view = queries.get_revision(ctx, revision_id)
         r = view.revision
         cut = len(view.all_revisions) > s.MAX_LIST or len(view.document_revision_ids) > s.MAX_LIST
@@ -351,6 +366,7 @@ def build_server(db_path: Path, actor: Actor) -> MCPServer:
             project_id=r.project_id,
             all_revisions_of_part=[_ref(x) for x in view.all_revisions[: s.MAX_LIST]],
             document_revision_ids=list(view.document_revision_ids[: s.MAX_LIST]),
+            open_changes=_open_changes(view.open_changes),
             complete=not (view.restricted_results_omitted or cut),
         )
 

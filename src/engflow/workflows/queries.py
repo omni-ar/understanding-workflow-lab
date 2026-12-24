@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 
 from engflow.context import Context
@@ -15,6 +16,8 @@ from engflow.workflows.operation import Operation, operation
 
 MAX_CANDIDATES = 20
 MAX_SEARCH_RESULTS = 20
+# Words that carry no meaning in a part search. Short words are dropped anyway.
+_SEARCH_STOPWORDS = frozenset({"the", "and", "for", "with", "part", "parts", "revision"})
 MAX_AUDIT_ROWS = 200
 
 
@@ -51,12 +54,21 @@ class DocumentView:
 
 
 @dataclass(frozen=True)
+class OpenChangeRef:
+    change_id: str
+    status: str
+    from_revision_id: str | None
+    to_revision_id: str
+
+
+@dataclass(frozen=True)
 class PartMatch:
     id: str
     name: str
     kind: str
     project_id: str
     released_revision_id: str | None
+    open_changes: tuple[OpenChangeRef, ...]
 
 
 @dataclass(frozen=True)
@@ -72,6 +84,7 @@ class RevisionView:
     all_revisions: tuple[RevisionRef, ...]
     document_revision_ids: tuple[str, ...]
     restricted_results_omitted: bool
+    open_changes: tuple[OpenChangeRef, ...]
 
 
 @dataclass(frozen=True)
@@ -121,15 +134,37 @@ def get_part(ctx: Context, reference: str) -> PartView:
         return PartView(found, tuple(repo.revisions_of(op.conn, found.id)))
 
 
+def _open_changes(op: Operation, part_id: str) -> tuple[OpenChangeRef, ...]:
+    # A change always belongs to its part's project, so a visible part means visible changes.
+    return tuple(OpenChangeRef(*row) for row in repo.open_changes_for_part(op.conn, part_id))
+
+
+def _word_matches(op: Operation, text: str) -> list[repo.Part]:
+    """Fallback: parts whose name contains the most query words (three letters or more)."""
+    words = {w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) >= 3}
+    words -= _SEARCH_STOPWORDS
+    scored = []
+    for part in repo.all_parts(op.conn):
+        name = part.name.lower()
+        score = sum(1 for word in words if word in name)
+        if score:
+            scored.append((-score, part.id, part))
+    return [part for _, _, part in sorted(scored)]
+
+
 def search_parts(ctx: Context, text: str, limit: int = MAX_SEARCH_RESULTS) -> SearchResult:
     """List visible parts whose id equals, or whose name contains, the text.
 
-    Unlike resolve_part this never asks for clarification: listing candidates is its purpose.
+    If nothing matches the whole phrase, fall back to the parts whose names contain the most
+    of its words, best first. Unlike resolve_part this never asks for clarification: listing
+    candidates is its purpose.
     """
     with operation(ctx, "part.search", "part", None, write=False, audit_success=False) as op:
         text = validation.text(text, "search text")
         limit = max(1, min(limit, MAX_SEARCH_RESULTS))
         visible = [p for p in repo.parts_matching(op.conn, text) if op.can_read(p.project_id)]
+        if not visible:
+            visible = [p for p in _word_matches(op, text) if op.can_read(p.project_id)]
         matches = []
         for part in visible[:limit]:
             released = [
@@ -142,6 +177,7 @@ def search_parts(ctx: Context, text: str, limit: int = MAX_SEARCH_RESULTS) -> Se
                     part.kind,
                     part.project_id,
                     released[0] if released else None,
+                    _open_changes(op, part.id),
                 )
             )
         return SearchResult(text, tuple(matches), truncated=len(visible) > limit)
@@ -164,6 +200,7 @@ def get_revision(ctx: Context, revision_id: str) -> RevisionView:
             tuple(ref(r) for r in repo.revisions_of(op.conn, revision.part_id)),
             tuple(doc.id for doc in documents),
             hidden,
+            _open_changes(op, revision.part_id),
         )
 
 

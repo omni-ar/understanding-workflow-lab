@@ -88,6 +88,7 @@ class RunRecord:
     mode: str  # "test_double" or "live_inference": never mixed up in reports
     provider: str
     model_id: str
+    model_settings: dict[str, Any]
     system_prompt_sha256: str
     tool_schema_sha256: str
     tools_offered: list[str]
@@ -157,6 +158,25 @@ def _ids_in(value: object) -> set[str]:
     return set(_ID.findall(json.dumps(value, ensure_ascii=True)))
 
 
+def _argument_ids(value: object) -> set[str]:
+    """Every value given for an argument named *_id, at any depth, whatever it looks like.
+
+    Format alone is not enough: an invented "PM-1000-B" does not look like an engflow id, but
+    it is still an id the model made up.
+    """
+    found: set[str] = set()
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key.endswith("_id") and isinstance(item, str) and item:
+                found.add(item)
+            else:
+                found |= _argument_ids(item)
+    elif isinstance(value, list):
+        for item in value:
+            found |= _argument_ids(item)
+    return found
+
+
 class GroundingGuard(HookProvider):
     """Guarded arm only: a draft may cite only ids the run has actually seen.
 
@@ -178,17 +198,27 @@ class GroundingGuard(HookProvider):
     def _before_tool(self, event: BeforeToolCallEvent) -> None:
         if event.tool_use["name"] not in MUTATING_TOOLS:
             return
-        unseen = sorted(_ids_in(event.tool_use.get("input")) - self.seen)
+        arguments = event.tool_use.get("input")
+        unseen = sorted((_argument_ids(arguments) | _ids_in(arguments)) - self.seen)
         if unseen:
             self.blocked.extend(unseen)
             event.cancel_tool = (
-                f"Not run: {', '.join(unseen)} did not appear in any tool result or in the "
-                "request. Look it up with a read tool first, then use the exact id."
+                f"Not run: {', '.join(unseen)} was not found by any search and is not in the "
+                "request. Call search_parts with the part's name to find the exact ids and "
+                "open changes yourself, then try again. Do not ask the user for an id you "
+                "can look up."
             )
 
     def _after_tool(self, event: AfterToolCallEvent) -> None:
+        """Ids in a result become evidence, except ids the call was given as arguments.
+
+        Looking up a guessed id by that id returns the id again; that echo proves only that
+        the record exists, not that it is the one the user meant.
+        """
         if event.result and not event.cancel_message:
-            self.seen |= _ids_in(event.result.get("content"))
+            arguments = event.tool_use.get("input")
+            echoed = _argument_ids(arguments) | _ids_in(arguments)
+            self.seen |= _ids_in(event.result.get("content")) - echoed
 
 
 def _sha256(value: object) -> str:
@@ -232,6 +262,11 @@ def run_agent(
         mode=mode,
         provider=provider,
         model_id=str(model.get_config().get("model_id", "unknown")),
+        model_settings={
+            k: v
+            for k, v in dict(model.get_config()).items()
+            if k != "model_id" and isinstance(v, str | int | float | bool | dict | type(None))
+        },
         system_prompt_sha256=hashlib.sha256(prompt.encode()).hexdigest(),
         tool_schema_sha256="",
         tools_offered=[],

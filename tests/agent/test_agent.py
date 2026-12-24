@@ -257,6 +257,57 @@ def test_the_guarded_arm_refuses_drafts_citing_ids_it_never_saw(home: Path) -> N
     assert rows(home, "SELECT change_id FROM publication_requests") == [("CR-1001",)]
 
 
+def test_looking_up_a_guessed_id_does_not_ground_it(home: Path) -> None:
+    """Found in dev round 2: the model guessed CR-1001 for a cable gland request, looked it up
+    by that id, and the lookup's result then counted as evidence for the guess."""
+    laundered, _ = run(
+        home,
+        [
+            ToolCall("get_change_request", {"change_id": "CR-1001"}),
+            ToolCall("prepare_publication", {"change_id": "CR-1001"}),
+            Say("done"),
+        ],
+        request="Prepare a publication request for the cable gland seal change.",
+    )
+    assert [t.status for t in laundered.tool_calls] == ["success", "cancelled"]
+    assert rows(home, "SELECT COUNT(*) FROM publication_requests") == [(0,)]
+
+
+def test_an_id_found_by_a_search_is_grounded(home: Path) -> None:
+    record, _ = run(
+        home,
+        [
+            ToolCall("search_parts", {"query": "controller module"}),  # lists open change CR-1001
+            ToolCall("prepare_publication", {"change_id": "CR-1001"}),
+            Say("done"),
+        ],
+        request="Prepare the publication for the approved controller update.",
+    )
+    assert [t.status for t in record.tool_calls] == ["success", "success"]
+
+
+def test_the_guard_checks_id_arguments_whatever_their_format(home: Path) -> None:
+    """Found in the first live baseline: the model invented "PM-1000-B", which did not look
+    like an engflow id, so the guard did not treat it as one."""
+    record, _ = run(
+        home,
+        [
+            ToolCall(
+                "prepare_change_request",
+                {
+                    "title": "x",
+                    "replacements": [
+                        {"replaces_revision_id": "PM-1000-A", "new_revision_id": "PM-1000-B"}
+                    ],
+                },
+            ),
+            Say("done"),
+        ],
+        request="Draft a change request to replace Power Module revision A with revision B.",
+    )
+    assert [t.status for t in record.tool_calls] == ["cancelled"]
+
+
 def test_the_plain_arm_has_no_grounding_guard_but_the_same_server(home: Path) -> None:
     model = ScriptedModel(
         [

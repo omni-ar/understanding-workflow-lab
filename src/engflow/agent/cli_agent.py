@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from engflow.agent.models import DEFAULT_ANTHROPIC_MODEL, ModelChoice, make_live_model
+from engflow.agent.models import ModelChoice, default_model_id, make_live_model
 from engflow.agent.runner import RunLimits, run_agent
 
 EXIT_OK, EXIT_USAGE = 0, 2
@@ -18,13 +18,18 @@ def add_parser(top: Any) -> None:
     verbs = agent.add_subparsers(dest="verb", required=True)
     verbs.add_parser("demo", help="scripted scenarios with a test-double model (free)")
 
-    run = verbs.add_parser("run", help="one request with a real model (billed; needs --live)")
+    run = verbs.add_parser("run", help="one request with a real model (needs --live)")
     run.add_argument("request")
     run.add_argument("--as", dest="actor", required=True, metavar="USER_ID")
-    run.add_argument("--provider", choices=["anthropic", "bedrock"], required=True)
-    run.add_argument("--model-id", help=f"default for anthropic: {DEFAULT_ANTHROPIC_MODEL}")
+    run.add_argument("--provider", choices=["ollama", "anthropic", "bedrock"], required=True)
+    run.add_argument("--model-id", help="defaults: ollama qwen2.5:7b, anthropic claude-opus-5-5")
+    run.add_argument("--arm", choices=["guarded", "plain"], default="guarded")
     run.add_argument("--region", help="AWS region, required for bedrock")
-    run.add_argument("--live", action="store_true", help="confirm that billed calls are wanted")
+    run.add_argument(
+        "--live",
+        action="store_true",
+        help="confirm real inference (billed for anthropic and bedrock)",
+    )
     run.add_argument("--max-turns", type=int, default=RunLimits.max_turns)
     run.add_argument("--max-tool-calls", type=int, default=RunLimits.max_tool_calls)
     run.add_argument("--max-total-tokens", type=int, default=RunLimits.max_total_tokens)
@@ -37,9 +42,12 @@ def main(args: argparse.Namespace) -> int:
 
         return run_agent_demo()
     if not args.live:
-        print("Refusing: `agent run` calls a paid model. Add --live to confirm.")
+        print(
+            "Refusing: `agent run` calls a real model (billed unless --provider ollama). "
+            "Add --live to confirm."
+        )
         return EXIT_USAGE
-    model_id = args.model_id or (DEFAULT_ANTHROPIC_MODEL if args.provider == "anthropic" else "")
+    model_id = args.model_id or default_model_id(args.provider)
     if not model_id:
         print("Bedrock needs --model-id (copy it from the Bedrock console for your region).")
         return EXIT_USAGE
@@ -52,6 +60,7 @@ def main(args: argparse.Namespace) -> int:
         model=model,
         mode="live_inference",
         provider=args.provider,
+        arm=args.arm,
         limits=RunLimits(args.max_turns, args.max_tool_calls, args.max_total_tokens, args.timeout),
         record_dir=home / "agent-runs",
     )

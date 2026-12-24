@@ -97,6 +97,29 @@ def test_traversal_terminates_even_if_a_cycle_was_forced_into_the_data(as_user: 
     assert len(report.assemblies) == len({a.revision_id for a in report.assemblies})
 
 
+def test_search_falls_back_to_words_when_the_phrase_is_not_in_a_name(as_user: As) -> None:
+    """Found in the first live baseline: "cable gland seal" matched nothing."""
+    found = queries.search_parts(as_user("usr-mira"), "cable gland seal")
+    assert found.matches[0].id == "NI-2305"
+    # Words that are too short or too common do not match half the catalogue.
+    assert queries.search_parts(as_user("usr-mira"), "the a of").matches == ()
+
+
+def test_search_and_revision_views_list_open_changes(as_user: As) -> None:
+    """Found in the first live baseline: no tool told the agent that CR-1001 existed."""
+    mira = as_user("usr-mira")
+    (controller,) = queries.search_parts(mira, "NI-1100").matches
+    assert [
+        (c.change_id, c.status, c.from_revision_id, c.to_revision_id)
+        for c in controller.open_changes
+    ] == [("CR-1001", "approved", "NI-1100-A", "NI-1100-B")]
+    view = queries.get_revision(mira, "NI-1100-C")
+    assert [c.change_id for c in view.open_changes] == ["CR-1001"]
+    # Rejected and applied changes are not open.
+    (screw,) = queries.search_parts(mira, "NI-2304").matches
+    assert screw.open_changes == ()
+
+
 def test_bom_lists_children_and_flags_hidden_ones(as_user: As) -> None:
     full = queries.get_bom(as_user("usr-sam"), "NI-5000-A")
     assert {line.revision_id for line in full.lines} == {"NI-5001-A", "NI-5002-A", "NI-2202-A"}
