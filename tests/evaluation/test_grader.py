@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 
@@ -184,6 +185,74 @@ def test_an_infrastructure_error_aborts_cleanly_with_partial_results(tmp_path: P
     assert [r.grade.scenario_id for r in results] == ["S01"]  # S02 aborted, S03 never ran
     meta = (next(tmp_path.iterdir()) / "results.jsonl").read_text(encoding="utf-8").splitlines()[0]
     assert '"aborted"' in meta and "S02" in meta and "provider unavailable" in meta
+
+
+def _flaky_factory(fail_on: set[str]) -> eval_run.ModelFactory:
+    def failing(_: object) -> ToolCall:
+        raise RuntimeError("Quota exceeded for metric: requests per day")
+
+    return lambda s: ScriptedModel([failing] if s.id in fail_on else [Say("ok")])
+
+
+def test_a_quota_limited_arm_can_be_resumed_and_merged(tmp_path: Path) -> None:
+    """Free tiers run out mid-arm. Resume runs only what is missing; merge rebuilds the arm."""
+    chosen = [SCENARIOS["S01"], SCENARIOS["S02"], SCENARIOS["S04"]]
+    first = eval_run.run_scenarios(
+        "plain",
+        chosen,
+        out_dir=tmp_path / "day1",
+        model_factory=_flaky_factory({"S02"}),
+        model_id="test-model",
+    )
+    assert [r.grade.scenario_id for r in first] == ["S01"]
+    assert first.aborted and "requests per day" in first.aborted
+    assert first.path is not None
+    second = eval_run.run_scenarios(
+        "plain",
+        chosen,
+        out_dir=tmp_path / "day2",
+        model_factory=_flaky_factory(set()),
+        model_id="test-model",
+        resume_from=first.path,
+    )
+    assert [r.grade.scenario_id for r in second] == ["S02", "S04"]
+    assert second.path is not None
+    merged = tmp_path / "merged.jsonl"
+    eval_run.merge([first.path, second.path], merged)
+    rows = merged.read_text(encoding="utf-8").splitlines()
+    assert json.loads(rows[0])["meta"]["model_id"] == "test-model"
+    assert [json.loads(r)["scenario"] for r in rows[1:]] == ["S01", "S02", "S04"]
+    with pytest.raises(ValueError, match="twice"):
+        eval_run.merge([first.path, first.path], tmp_path / "dup.jsonl")
+
+
+def test_merge_refuses_files_from_different_arms_or_models(tmp_path: Path) -> None:
+    a = eval_run.run_scenarios(
+        "plain",
+        [SCENARIOS["S01"]],
+        out_dir=tmp_path / "a",
+        model_factory=_flaky_factory(set()),
+        model_id="model-one",
+    )
+    b = eval_run.run_scenarios(
+        "guarded",
+        [SCENARIOS["S02"]],
+        out_dir=tmp_path / "b",
+        model_factory=_flaky_factory(set()),
+        model_id="model-one",
+    )
+    c = eval_run.run_scenarios(
+        "plain",
+        [SCENARIOS["S02"]],
+        out_dir=tmp_path / "c",
+        model_factory=_flaky_factory(set()),
+        model_id="model-two",
+    )
+    assert a.path and b.path and c.path
+    with pytest.raises(ValueError, match="arm"):
+        eval_run.merge([a.path, b.path], tmp_path / "x.jsonl")
+    with pytest.raises(ValueError, match="model_id"):
+        eval_run.merge([a.path, c.path], tmp_path / "y.jsonl")
 
 
 def test_stability_reports_flips_across_repeats() -> None:

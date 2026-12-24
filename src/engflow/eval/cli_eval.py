@@ -20,6 +20,9 @@ EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
 def add_parser(top: Any) -> None:
     ev = top.add_parser("eval", help="run evaluation scenarios")
     verbs = ev.add_subparsers(dest="verb", required=True)
+    mrg = verbs.add_parser("merge", help="combine partial runs of one arm into one file")
+    mrg.add_argument("out", type=Path, help="merged results.jsonl to write")
+    mrg.add_argument("inputs", type=Path, nargs="+", help="results.jsonl files, in order")
     cmp = verbs.add_parser("compare", help="paired comparison of two results.jsonl files")
     cmp.add_argument("a", type=Path, help="results.jsonl of arm A")
     cmp.add_argument("b", type=Path, help="results.jsonl of arm B")
@@ -34,6 +37,9 @@ def add_parser(top: Any) -> None:
     run.add_argument("--provider", choices=["ollama", "gemini", "anthropic", "bedrock"])
     run.add_argument("--only", help="comma-separated scenario ids, e.g. S03,S04")
     run.add_argument("--repeat", type=int, default=1, help="run each scenario N times")
+    run.add_argument(
+        "--resume", type=Path, help="results.jsonl of an aborted run: run only what it missed"
+    )
     run.add_argument(
         "--pause", type=float, default=0.0, help="seconds between scenarios (rate limits)"
     )
@@ -72,6 +78,10 @@ def compare(a: Path, b: Path) -> int:
 def main(args: argparse.Namespace) -> int:
     if args.verb == "compare":
         return compare(args.a, args.b)
+    if args.verb == "merge":
+        runner.merge(args.inputs, args.out)
+        print(f"merged {len(args.inputs)} files into {args.out}")
+        return EXIT_OK
     scenarios = select(load(), args.split)
     if args.only:
         wanted = {s.strip() for s in args.only.split(",")}
@@ -102,6 +112,8 @@ def main(args: argparse.Namespace) -> int:
             provider=args.provider,
             limits=RunLimits(timeout_seconds=args.timeout),
             pause_seconds=args.pause,
+            model_id=model_id,
+            resume_from=args.resume,
         )
     for r in results:
         mark = "PASS" if r.grade.state_success else "FAIL"

@@ -92,11 +92,17 @@ engflow eval compare docs\results\2026-12-23\final-plain-heldout.jsonl docs\resu
 2. Do **not** link a billing account to that project: the free tier applies only without one.
    Free-tier inputs and outputs may be used by Google to improve its products, and people may
    read them. Send synthetic data only.
-3. In the PowerShell window where you will run engflow (not in a file, not in chat):
+3. In the PowerShell window where you will run engflow, run this line **on its own, exactly as
+   written**. The words in quotes are only the prompt label; do not put your key there.
 
    ```powershell
-   $env:GEMINI_API_KEY = Read-Host "Gemini API key"     # typed input is not saved to history
+   $env:GEMINI_API_KEY = Read-Host "Gemini API key"
    ```
+
+   PowerShell shows `Gemini API key:` and waits. Paste the key at that prompt and press Enter.
+   Input typed at the prompt is not saved to history; a key written into the command line is.
+   Check with `[bool]$env:GEMINI_API_KEY` (prints `True` without showing the key). If a key ever
+   lands in a command, a file or a chat, delete it in AI Studio and create a new one.
 
 4. Run:
 
@@ -108,6 +114,20 @@ engflow eval compare docs\results\2026-12-23\final-plain-heldout.jsonl docs\resu
 
    Your request limits per minute and per day are shown in AI Studio. `--pause` spaces the
    scenarios out; Strands also retries throttled calls (4, 8, 16, 32, 64 seconds).
+
+The free quota is small (about 25-30 requests ran before it stopped on 24 December; one
+scenario takes about 8 model calls). An arm will usually need several days. Resume each day
+from the last file, then merge:
+
+```powershell
+# a later day: run only the scenarios the earlier run did not finish
+engflow eval run --arm plain --split heldout --final --provider gemini --live --timeout 900 --pause 20 --resume var\eval\<earlier run>\results.jsonl
+# when every scenario is done, combine the files (in order) and compare
+engflow eval merge var\eval\gemini-plain-heldout.jsonl var\eval\<run 1>\results.jsonl var\eval\<run 2>\results.jsonl
+engflow eval compare var\eval\gemini-plain-heldout.jsonl var\eval\gemini-guarded-heldout.jsonl
+```
+
+Resume and merge refuse to mix arms, providers or models, and refuse a scenario run twice.
 
 If something fails:
 

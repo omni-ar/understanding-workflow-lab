@@ -87,6 +87,11 @@ Secondary:
   model, and wrong-target drafts per arm.
 - **Run by the owner**, so that the API key never leaves their own terminal. Results files are
   added to `docs/results/`.
+- **Deviation (24 December, decided before any guarded-arm result and for quota reasons
+  only):** the free quota stopped the first attempt after 3 plain-arm scenarios. Each arm will
+  be completed over several days with `--resume`, then combined with `eval merge`. Merging
+  refuses mixed arms, models or duplicate scenarios. Partial so far: plain H01-H03 passed
+  (3/3); guarded none.
 
 ## Results so far
 

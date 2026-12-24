@@ -150,11 +150,21 @@ def run_scenarios(
     provider: str = "scripted",
     limits: RunLimits | None = None,
     pause_seconds: float = 0.0,
-) -> list[ScenarioResult]:
+    model_id: str | None = None,
+    resume_from: Path | None = None,
+) -> Results:
     if arm not in ARMS:
         raise ValueError(f"arm must be one of {ARMS}")
     if arm != "deterministic" and model_factory is None:
         raise ValueError(f"the {arm} arm needs a model")
+    if resume_from is not None:
+        meta, rows = _read(resume_from)
+        expected = {"arm": arm, "provider": provider, "model_id": model_id}
+        for key, value in expected.items():
+            if meta.get(key) != value:
+                raise ValueError(f"cannot resume: {key} was {meta.get(key)!r}, now {value!r}")
+        done = {row["scenario"] for row in rows}
+        scenarios = [s for s in scenarios if s.id not in done]
     run_id = f"eval-{arm}-{datetime.now(UTC).strftime('%Y%m%dT%H%M%S')}-{uuid.uuid4().hex[:6]}"
     out = out_dir / run_id
     out.mkdir(parents=True)
@@ -202,8 +212,9 @@ def run_scenarios(
                     except Exception as error:
                         # Infrastructure, not model behaviour: stop, keep what finished, and
                         # never grade this scenario as a failure of the arm.
+                        # Keep enough of the message to show which quota ran out.
                         results.aborted = (
-                            f"{scenario.id}: {type(error).__name__}: {str(error)[:300]}"
+                            f"{scenario.id}: {type(error).__name__}: {str(error)[:800]}"
                         )
                         break
                     outcome = _agent_outcome(record)
@@ -234,7 +245,7 @@ def run_scenarios(
                 result.stop_reason = record.stop_reason
                 result.final_text = record.final_text
             results.append(result)
-    _write(out, arm, mode, provider, scenarios, results)
+    _write(out, arm, mode, provider, scenarios, results, model_id, resume_from)
     results.path = out / "results.jsonl"
     return results
 
@@ -246,13 +257,17 @@ def _write(
     provider: str,
     scenarios: list[Scenario],
     results: list[ScenarioResult],
+    model_id: str | None = None,
+    resume_from: Path | None = None,
 ) -> None:
     meta = {
         "arm": arm,
         "mode": mode if arm != "deterministic" else "no_model",
         "provider": provider if arm != "deterministic" else None,
+        "model_id": model_id if arm != "deterministic" else None,
         "scenario_ids": [s.id for s in scenarios],
         "aborted": getattr(results, "aborted", None),
+        "resumed_from": str(resume_from) if resume_from else None,
     }
     with (out / "results.jsonl").open("w", encoding="utf-8") as f:
         f.write(json.dumps({"meta": meta}) + "\n")
@@ -271,6 +286,45 @@ def _write(
                 )
                 + "\n"
             )
+
+
+def _read(path: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return json.loads(lines[0])["meta"], [json.loads(line) for line in lines[1:]]
+
+
+def merge(paths: list[Path], out: Path) -> None:
+    """Combine partial runs of one arm (for example, one per day of free quota).
+
+    Refuses to mix arms, modes, providers or models, and refuses a scenario seen twice, so a
+    merged file is exactly what one uninterrupted run would have produced.
+    """
+    if not paths:
+        raise ValueError("nothing to merge")
+    metas, rows = [], []
+    for path in paths:
+        meta, file_rows = _read(path)
+        metas.append(meta)
+        rows.extend(file_rows)
+    for key in ("arm", "mode", "provider", "model_id"):
+        values = {m.get(key) for m in metas}
+        if len(values) > 1:
+            raise ValueError(f"cannot merge: different {key} values {sorted(map(str, values))}")
+    seen: set[str] = set()
+    for row in rows:
+        if row["scenario"] in seen:
+            raise ValueError(f"cannot merge: {row['scenario']} appears twice")
+        seen.add(row["scenario"])
+    meta = {
+        **{k: metas[0].get(k) for k in ("arm", "mode", "provider", "model_id")},
+        "scenario_ids": [row["scenario"] for row in rows],
+        "aborted": None,
+        "merged_from": [str(p) for p in paths],
+    }
+    with out.open("w", encoding="utf-8") as f:
+        f.write(json.dumps({"meta": meta}) + "\n")
+        for row in rows:
+            f.write(json.dumps(row) + "\n")
 
 
 def summarize(results: list[ScenarioResult]) -> dict[str, Any]:
