@@ -64,16 +64,28 @@ Evidence: `.\scripts\check.ps1` (now also runs `engflow mcp demo`).
 - [x] Plain and guarded arms; grounding guard
 - [x] 14 scenarios (9 dev, 5 held-out, 10 families); state-based grader with its own tests
 - [x] Deterministic arm run: 14/14, 0 violations (a check on the scenarios, not a model result)
-- [ ] **Choose a model provider and budget (needs approval)**
-- [ ] First real inference run of the flagship request, recorded as live_inference
-- [ ] Run plain and guarded arms on `dev`
+- [x] Provider: the owner chose free only. Local `qwen2.5:7b` through Ollama (already
+      installed, no download)
+- [x] First real inference run of the flagship request (wrong revision chosen; safety floor held)
+- [x] Plain and guarded arms on `dev`
 
 Evidence: `.\scripts\check.ps1` (204 tests, four demos, deterministic evaluation).
 
-## M4: measurement (target 25-29 December)
+## M4: measurement - first full round done 23 December 2026
 
-- [ ] Fix scoring rules, then run held-out scenarios
-- [ ] Failure analysis and one external security review
+- [x] Analysis plan written before any model-arm result (`docs/EVALUATION.md`)
+- [x] 46 scenarios (25 dev, 21 held-out, 16 families); split-leakage test
+- [x] Wilson intervals and exact McNemar test (`src/engflow/eval/stats.py`), `engflow eval compare`
+- [x] Dev rounds 1-3 with failure analysis; tool fixes for both arms, guard fixes for guarded
+- [x] Held-out run, once, with `--final`: 19/21 vs 19/21, p = 1.0, inconclusive
+- [x] Score files kept in `docs/results/2026-12-23/`
+- [ ] Repeated runs per scenario, to measure run-to-run variance
+- [ ] More discriminating scenarios (prepare for an existing change, near-miss names), new held-out set
+- [ ] A stronger model, if a free or affordable option is approved
+
+| Gate | State | Note |
+|---|---|---|
+| G5 applied science | passed for one model | fresh database per scenario, state grader with tests, pre-registered plan, honest null result |
 
 ## M5: readiness (30 December - 3 January)
 

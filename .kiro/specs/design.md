@@ -31,9 +31,15 @@ Built as planned, with these decisions settled. Details are in `docs/ARCHITECTUR
 - Live providers: Anthropic API (`claude-opus-5-5` by default) or Bedrock (model id and region
   must be given; none is guessed). Constructed only with `--live`.
 
-## M4: measurement (next)
+## M4: measurement - first round 23 December 2026
 
-- Approved provider and budget first. Then 40-60 scenarios, written before looking at model
-  output, with the split decided per family.
-- Run plain and guarded on `dev`; analyse failures; change prompts or guards only on `dev`.
-- One final `--final` run of held-out scenarios, then the write-up, including null results.
+- Free only, by the owner's choice: `qwen2.5:7b` through the local Ollama server, temperature 0,
+  seed 7, context 16,384 (Ollama silently drops the start of longer prompts).
+- Tool changes found on `dev` go to both arms (word-fallback search, open changes in search and
+  revision views). Guard and prompt changes go to the guarded arm only.
+- Grounding means *found*: an id counts as evidence only if a result contains it without that id
+  having been one of the call's own arguments.
+- Development closed before the held-out run; the held-out run was chained after it so that no
+  change could follow it.
+- Next: repeated runs per scenario, more discriminating scenarios with a fresh held-out set,
+  and a stronger model when possible.

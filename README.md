@@ -17,15 +17,15 @@ affiliated with, or based on the internals of, any company's system.
 |---|---|
 | Deterministic engine, CLI and tests (milestone 1) | Working |
 | Stdio MCP server with 10 typed tools (milestone 2) | Working, tested through a real client |
-| Strands agent using those tools (milestone 3) | Working with a scripted test model; **no real model run yet** |
-| Evaluation: 14 scenarios, state-based grader | Deterministic arm run; model arms wait for a provider |
+| Strands agent using those tools (milestone 3) | Working; tested with a scripted model, run for real with a free local model |
+| Evaluation: 46 scenarios, state-based grader (milestone 4) | Run on a local model; held-out comparison inconclusive (19/21 vs 19/21), see [docs/EVALUATION.md](docs/EVALUATION.md) |
 | HTTP API | Not started |
 | Comparison of guarded and unguarded agents | Designed, nothing measured |
 | Cloud services | Not used |
 
-**No real language model has been called yet.** The agent runs with a scripted test model that
-replays fixed steps, so everything around the model is real and tested, but nothing here shows
-how a real model behaves. Live runs need an explicit `--live` flag.
+**Models.** Tests use a scripted stand-in, so everything around the model is tested for free.
+Real runs so far used `qwen2.5:7b`, a small open model running locally through Ollama: free,
+nothing leaves the machine, and much weaker than frontier models. Real runs need `--live`.
 
 ## Try it
 

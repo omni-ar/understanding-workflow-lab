@@ -75,7 +75,17 @@ engflow agent demo                                   # scripted test model, free
 engflow eval run --arm deterministic --split all     # grade the baseline arm, free
 ```
 
-A live run calls a paid model and refuses to start without `--live`:
+A real run needs `--live`. The free option is a model already on your machine, through
+Ollama (install it from ollama.com and pull a model that supports tools, such as
+`ollama pull qwen2.5:7b`, about 4.7 GB):
+
+```powershell
+engflow agent run "Find the controller revision being replaced ..." --as usr-mira --provider ollama --live --timeout 900
+engflow eval run --arm guarded --split dev --provider ollama --live --timeout 900
+engflow eval compare docs\results\2026-12-23\final-plain-heldout.jsonl docs\results\2026-12-23\final-guarded-heldout.jsonl
+```
+
+Paid providers work the same way:
 
 ```powershell
 ant auth login        # or set ANTHROPIC_API_KEY; engflow never reads the key itself
