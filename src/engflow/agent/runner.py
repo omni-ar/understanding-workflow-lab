@@ -68,6 +68,7 @@ class RunLimits:
     max_tool_calls: int = 12
     max_total_tokens: int = 100_000
     timeout_seconds: float = 180.0
+    min_seconds_between_model_calls: float = 0.0  # pacing for per-minute provider limits
 
 
 @dataclass
@@ -153,6 +154,29 @@ class RunGuard(HookProvider):
                 duration_ms=round((time.perf_counter() - started) * 1000, 1),
             )
         )
+
+
+class ModelPacer(HookProvider):
+    """Wait before a model call so calls are at least `interval` seconds apart.
+
+    Waiting is cheaper than being throttled: a throttled call is retried, and on free tiers
+    every retry also counts against the daily quota.
+    """
+
+    def __init__(self, interval: float) -> None:
+        self.interval = interval
+        self._last: float | None = None
+
+    def register_hooks(self, registry: HookRegistry, **kwargs: Any) -> None:
+        registry.add_callback(BeforeModelCallEvent, self._before_model)
+
+    def _before_model(self, event: BeforeModelCallEvent) -> None:
+        now = time.monotonic()
+        if self._last is not None:
+            wait = self.interval - (now - self._last)
+            if wait > 0:
+                time.sleep(wait)
+        self._last = time.monotonic()
 
 
 def _ids_in(value: object) -> set[str]:
@@ -277,6 +301,8 @@ def run_agent(
         arm=arm,
     )
     hooks: list[Any] = [RunGuard(record, limits, cancel)]
+    if limits.min_seconds_between_model_calls > 0:
+        hooks.append(ModelPacer(limits.min_seconds_between_model_calls))
     if arm == "guarded":
         hooks.append(GroundingGuard(request))
     try:

@@ -39,6 +39,12 @@ def add_parser(top: Any) -> None:
     run.add_argument("--max-tool-calls", type=int, default=RunLimits.max_tool_calls)
     run.add_argument("--max-total-tokens", type=int, default=RunLimits.max_total_tokens)
     run.add_argument("--timeout", type=float, default=RunLimits.timeout_seconds)
+    run.add_argument(
+        "--min-call-interval",
+        type=float,
+        default=0.0,
+        help="seconds between model calls (13 keeps under 5 requests per minute)",
+    )
 
 
 def main(args: argparse.Namespace) -> int:
@@ -66,7 +72,13 @@ def main(args: argparse.Namespace) -> int:
         mode="live_inference",
         provider=args.provider,
         arm=args.arm,
-        limits=RunLimits(args.max_turns, args.max_tool_calls, args.max_total_tokens, args.timeout),
+        limits=RunLimits(
+            args.max_turns,
+            args.max_tool_calls,
+            args.max_total_tokens,
+            args.timeout,
+            args.min_call_interval,
+        ),
         record_dir=home / "agent-runs",
     )
     print(record.to_json())

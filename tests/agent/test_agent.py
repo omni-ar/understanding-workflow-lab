@@ -367,6 +367,19 @@ def test_gemini_needs_a_key_before_any_scenario_starts(monkeypatch: pytest.Monke
     assert make_live_model(ModelChoice("gemini", "gemini-3.8-flash"), live=True) is not None
 
 
+def test_the_pacer_spaces_model_calls_under_a_per_minute_limit(home: Path) -> None:
+    """Free tiers allow a few requests per minute. Throttled retries also spend the daily quota,
+    so the agent waits between model calls instead of being rejected."""
+    record, model = run(
+        home,
+        [ToolCall("search_parts", {"query": "controller"}), Say("ok")],
+        limits=RunLimits(min_seconds_between_model_calls=1.0),
+    )
+    assert model.observed.calls == 2
+    assert record.duration_ms >= 1000
+    assert record.limits["min_seconds_between_model_calls"] == 1.0
+
+
 def test_live_models_need_an_explicit_flag() -> None:
     for provider, model_id in (
         ("anthropic", "claude-opus-5-5"),
