@@ -97,6 +97,8 @@ Secondary:
   the quota ran out (H01-H03). The guarded arm runs on the same 3, paced to stay under 5
   requests per minute. Descriptive only: 3 scenarios support no statistical claim.
 - **Partial so far:** plain H01-H03 passed (3/3).
+- **Closed on 25 December 2026 without running the guarded case study.** The only Gemini data
+  is the 3 plain-arm scenarios, reported as an anecdote.
 
 ## Results so far
 

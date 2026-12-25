@@ -90,10 +90,16 @@ Evidence: `.\scripts\check.ps1` (204 tests, four demos, deterministic evaluation
 ## M5: readiness (24 December 2026)
 
 - [x] Gemini free-tier provider wired in (`--provider gemini`); comparison pre-registered
-- [ ] Gemini held-out comparison: **run by the owner** with their own key (`docs/REPRODUCING.md`)
+- [ ] Gemini held-out comparison: not run. The free tier (5 RPM, 20 RPD) made it infeasible;
+      closed on 25 December with 3 plain-arm scenarios only
 - [x] Run-to-run variance measured on the local model (`var/experiments/`, summary in `docs/EVALUATION.md`)
 - [x] AWS architecture note from official documentation (`docs/AWS_ARCHITECTURE.md`)
 - [x] Design narrative (`docs/DESIGN.md`)
 - [x] Explanation practice: twelve self-checks, a two-minute pitch, interview questions (`understanding.md` Part 6)
 - [x] Final release check: full gate and clean install
 - [ ] Owner: practise Part 6 unaided; finish exercises 1-4
+
+## Project closed, 25 December 2026
+
+Final state: 224 tests, four demos, full gate passing in a clean install. The README is
+self-contained for readers who will not open the other documents.
