@@ -41,6 +41,12 @@ def add_parser(top: Any) -> None:
         "--resume", type=Path, help="results.jsonl of an aborted run: run only what it missed"
     )
     run.add_argument(
+        "--min-call-interval",
+        type=float,
+        default=0.0,
+        help="seconds between model calls (13 keeps under 5 requests per minute)",
+    )
+    run.add_argument(
         "--pause", type=float, default=0.0, help="seconds between scenarios (rate limits)"
     )
     run.add_argument("--model-id")
@@ -110,7 +116,10 @@ def main(args: argparse.Namespace) -> int:
             model_factory=lambda _: make_live_model(choice, live=True),
             mode="live_inference",
             provider=args.provider,
-            limits=RunLimits(timeout_seconds=args.timeout),
+            limits=RunLimits(
+                timeout_seconds=args.timeout,
+                min_seconds_between_model_calls=args.min_call_interval,
+            ),
             pause_seconds=args.pause,
             model_id=model_id,
             resume_from=args.resume,

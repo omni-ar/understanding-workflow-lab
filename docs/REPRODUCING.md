@@ -115,9 +115,11 @@ engflow eval compare docs\results\2026-12-23\final-plain-heldout.jsonl docs\resu
    Your request limits per minute and per day are shown in AI Studio. `--pause` spaces the
    scenarios out; Strands also retries throttled calls (4, 8, 16, 32, 64 seconds).
 
-The free quota is small (about 25-30 requests ran before it stopped on 24 December; one
-scenario takes about 8 model calls). An arm will usually need several days. Resume each day
-from the last file, then merge:
+The free tier for `gemini-3.8-flash` allows 5 requests per minute and 20 per day (see
+aistudio.google.com/rate-limit). One scenario takes about 8 model calls. Use
+`--min-call-interval 13` so the agent waits instead of being throttled, since throttled retries
+also spend the daily quota. An arm usually needs several days. Resume each day from the last
+file, then merge:
 
 ```powershell
 # a later day: run only the scenarios the earlier run did not finish

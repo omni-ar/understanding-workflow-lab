@@ -87,11 +87,16 @@ Secondary:
   model, and wrong-target drafts per arm.
 - **Run by the owner**, so that the API key never leaves their own terminal. Results files are
   added to `docs/results/`.
-- **Deviation (24 December, decided before any guarded-arm result and for quota reasons
-  only):** the free quota stopped the first attempt after 3 plain-arm scenarios. Each arm will
-  be completed over several days with `--resume`, then combined with `eval merge`. Merging
-  refuses mixed arms, models or duplicate scenarios. Partial so far: plain H01-H03 passed
-  (3/3); guarded none.
+- **Status: not run, because it is infeasible on the free tier.** The AI Studio dashboard shows
+  the free-tier limits for `gemini-3.8-flash` as **5 requests per minute and 20 per day** per
+  project. At about 8 model calls per scenario, the comparison needs about 340 requests: about
+  17 days. That is past the project's deadline. Spreading it across extra projects to multiply
+  the quota would be circumventing Google's limits, so it is not done.
+- **Replacement, decided on 24 December before any guarded-arm Gemini result:** an
+  exploratory, matched case study on the 3 held-out scenarios the plain arm completed before
+  the quota ran out (H01-H03). The guarded arm runs on the same 3, paced to stay under 5
+  requests per minute. Descriptive only: 3 scenarios support no statistical claim.
+- **Partial so far:** plain H01-H03 passed (3/3).
 
 ## Results so far
 
